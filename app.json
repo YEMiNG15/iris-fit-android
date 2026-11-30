@@ -6,6 +6,9 @@
     "platforms": ["android"],
     "orientation": "portrait",
     "plugins": [
+      ["expo-build-properties", { "android": { "minSdkVersion": 28 } }],
+      ["expo-image-picker", { "microphonePermission": false }],
+      ["expo-camera", { "recordAudioAndroid": false }],
       [
         "expo-dev-client",
         {
