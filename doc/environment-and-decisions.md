@@ -1,6 +1,6 @@
 # 环境与技术选型
 
-本文记录 Iris Fit Android 的技术选型、阶段 0 实测工具链和 Android 真机构建步骤。项目采用 React Native 界面与 Kotlin 原生模块，照片试戴将在阶段 1 接入。
+本文记录 Iris Fit Android 的技术选型、阶段 1 构建基线和 Android 真机验收步骤。
 
 ## 技术决策
 
@@ -8,22 +8,25 @@
 | --- | --- |
 | React Native + Expo + TypeScript | 面向 Android 的应用界面，不把网站套入 WebView。Expo 管理构建与原生模块对接；首版不把 iOS 纳入交付。 |
 | Reacticx | 按需引入触控组件并保留上游许可与来源。阶段 0 已在 Android 真机验证分段控件的点按、双向拖动和选中状态，源码与许可见[分段控件来源](../src/components/segmented-control/SOURCE.md)。 |
-| Expo 本地 Kotlin 模块 | 阶段 0 已验证 TypeScript 调用 `IrisFit.ping()`。模块源文件放在 `modules/`，由 Expo 自动链接，后续从这里接入 MediaPipe 和照片合成。 |
-| MediaPipe Face Landmarker | 首版使用 `IMAGE` 模式定位双眼，模型随包离线运行；以关键点和纹理合成实现试戴，不用生成式模型。 |
+| Expo 本地 Kotlin 模块 | 模块源文件位于 `modules/iris-fit`，由 Expo 自动链接，负责照片解码、关键点检测、镜片合成和预览缓存。 |
+| MediaPipe Face Landmarker | Android Gradle 依赖为 `com.google.mediapipe:tasks-vision:1.2.2`。使用 CPU `IMAGE` 模式，模型及镜片纹理随应用打包，试戴在手机上离线运行。 [模型来源、校验值及许可](../third-party/mediapipe-assets.md) |
+| 相册与前摄 | `expo-image-picker` 使用系统选图界面，`expo-camera` 提供前摄拍照。拍照时按需申请相机权限。 |
+| 拖动对比 | Gesture Handler 处理拖动，Reanimated 更新图层裁剪范围及分隔线位置。 |
 | 本地商品和购物车 | 商品浏览和购物车可在本机运行，无需后端、在线支付或推荐模型。持久化实现随首个可运行版本确认。 |
 
 ## 开发环境
 
-以下为阶段 0 在 macOS 上通过构建和真机验收的版本组合。JavaScript 依赖的解析版本记录在 [package-lock.json](../package-lock.json)。
+以下为阶段 1 在 macOS 上使用的构建基线。最低安装版本为 **Android 9（API 28）**，由 `expo-build-properties` 在 Prebuild 时写入 Android 配置。真机验收在 Android 16 上进行。JavaScript 依赖的解析版本见 [package-lock.json](../package-lock.json)。
 
-| 项目 | 阶段 0 实测版本 |
+| 项目 | 阶段 1 构建或验收版本 |
 | --- | --- |
 | Node.js / npm | `24.19.0` / `11.17.0` |
 | Expo / Expo Dev Client | SDK 58（`expo@58.1.0`）/ `58.0.22` |
 | React Native / React / TypeScript | `0.88.1` / `19.3.0` / `6.0.3` |
+| Expo 选图 / 相机 | `expo-image-picker@58.0.10` / `expo-camera@58.0.14` |
 | Android Studio / JDK | `2026.2` / Homebrew OpenJDK `17.0.21.0.3` |
 | Gradle Wrapper / Kotlin Gradle 插件 | `9.4.1` / `2.2.10` |
-| Android SDK | 编译 API 37（`android-37.0`），目标 API 36，最低 API 24 |
+| Android SDK | 编译 API 37（`android-37.0`），目标 API 36，最低 API 28 |
 | Build Tools / Platform-Tools（ADB） | `37.0.0` / `36.0.0` |
 | NDK / CMake | `27.1.12297006` / `3.22.1` |
 | 真机 | `NE2210`，Android 16（API 36），`arm64-v8a` |
@@ -56,13 +59,17 @@
 
    命令会构建和安装应用，并启动 Metro。手机出现系统安装确认时，核对包名 `io.github.dowdah.irisfit` 后确认。自定义 Kotlin 模块通过项目的 Expo Dev Client 开发版加载，运行时保持 Metro 在线。修改 Kotlin 代码或原生依赖后，重新执行构建和安装。
 
-3. 打开验证页，点击「调用 Kotlin」，页面应显示 `IrisFit Android OK`。分别点按 A、B，并向两个方向拖动，确认高亮与「已选 A／B」一致。退出后从桌面重开应用，确认能直接回到验证页。这些场景已于 2026-11-30 在 Android 16 真机上通过。 [阶段 0 验收记录](https://github.com/dowdah/iris-fit-android/pull/2)
+3. 在「照片试戴」页选择「从相册选图」或「前摄拍照」。用双眼清晰的单人照片检查叠加位置，切换灰、棕两款镜片，并左右拖动分隔线查看原图和试戴效果。点击「结束试戴」可清理本次试戴的临时文件。
+4. 开发版提供「试戴样张」和「无脸对照」。验证端侧离线处理时，在手机上关闭 Wi‑Fi 和移动数据，保留 USB 转发与本机 Metro，再打开应用并点击「试戴样张」。正常样张应出图，无脸样张应提示换图并清除先前的预览。
 
-调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。阶段 0 还通过了 `npx tsc --noEmit`、`npx expo install --check` 与 Expo Doctor 的全部检查。
+调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。
 
-## 后续阶段验证
+## 阶段 1 实测结果
 
-- 阶段 1 将 `face_landmarker.task` 随应用打包，验证模型可离线读取，并用可公开样张验证正常图、无人脸输入和结果耗时。已在桌面样例验证的模型文件 SHA-256 为 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`。 [模型来源](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/blob/main/face_landmarker.task)
-- 阶段 3 使用内置 JavaScript bundle 的交付 APK 验证离线启动和首版流程。
+- Android 16 真机通过相册、前摄实拍、拖动对比、切款及异常流程验收。一次相册导入后切换两次镜片，日志共记录一次推理。选图时开启「不保留活动」，Activity 重建后也能恢复照片并出图。
+- 首轮固定样张离线冷启动测试中，模型初始化约 150 毫秒，检测约 58 毫秒，首张试戴图约 1.12 秒显示。
+- 阶段 1 通过干净 Prebuild、APK 随包模型校验、TypeScript 和 Expo Doctor 20/20 检查。 [阶段 1 验收记录](https://github.com/dowdah/iris-fit-android/pull/3)
+
+阶段 3 将使用内置 JavaScript bundle 的交付 APK 验证离线启动和首版流程。
 
 参考：[Expo 本地 Android 构建](https://docs.expo.dev/guides/local-app-development/) · [自定义原生代码](https://docs.expo.dev/workflow/customizing/) · [MediaPipe Android 示例](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/face_landmarker/android)
