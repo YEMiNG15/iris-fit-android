@@ -1,18 +1,19 @@
 # 环境与技术选型
 
-本文记录 Iris Fit Android 的技术选型、阶段 1 构建基线和 Android 真机验收步骤。
+本文记录 Iris Fit Android 的技术选型、阶段 1 构建基线和各阶段的 Android 真机验收。
 
 ## 技术决策
 
 | 决策 | 理由与边界 |
 | --- | --- |
 | React Native + Expo + TypeScript | 面向 Android 的应用界面，不把网站套入 WebView。Expo 管理构建与原生模块对接；首版不把 iOS 纳入交付。 |
-| Reacticx | 按需引入触控与动效组件并保留上游许可与来源。阶段 0 已在 Android 真机验证分段控件的点按、双向拖动和选中状态，阶段 2.1 扩展引入按压反馈、滚动数字、缩放轮播与分页指示器；源码与许可见 [segmented-control](../src/components/segmented-control/SOURCE.md)、[pressable](../src/components/pressable/SOURCE.md)、[number-flow](../src/components/number-flow/SOURCE.md)、[scale-carousel](../src/components/scale-carousel/SOURCE.md) 与 [pagination](../src/components/pagination/SOURCE.md)。 |
-| Expo 本地 Kotlin 模块 | 模块源文件位于 `modules/iris-fit`，由 Expo 自动链接，负责照片解码、关键点检测、镜片合成和预览缓存。 |
-| MediaPipe Face Landmarker | Android Gradle 依赖为 `com.google.mediapipe:tasks-vision:1.2.2`。使用 CPU `IMAGE` 模式，模型及镜片纹理随应用打包，试戴在手机上离线运行。 [模型来源、校验值及许可](../third-party/mediapipe-assets.md) |
-| 相册与前摄 | `IrisFit` 通过 `androidx.activity:activity:1.11.0` 打开系统选图器，并接收 Activity 重建后返回的选图结果。旧调试 APK 使用 `expo-image-picker` 兼容路径。`expo-camera` 提供前摄拍照，拍照时按需申请相机权限。 |
+| Reacticx | 按需引入触控与动效组件并保留上游许可与来源。阶段 2.1 引入按压反馈、滚动数字、缩放轮播与分页指示器。阶段 2.2b 使用可横向滚动的 Animated Chip 展示动态分类。[Animated Chip](../src/components/animated-chip/SOURCE.md) · [Pressable](../src/components/pressable/SOURCE.md) · [Number Flow](../src/components/number-flow/SOURCE.md) · [Scale Carousel](../src/components/scale-carousel/SOURCE.md) · [Pagination](../src/components/pagination/SOURCE.md) |
+| Expo 本地 Kotlin 模块 | 模块源文件位于 `modules/iris-fit`，由 Expo 自动链接。模块负责原子替换目录快照、校验纹理、解码照片、检测关键点、合成镜片和管理预览缓存。 |
+| MediaPipe Face Landmarker | Android Gradle 依赖为 `com.google.mediapipe:tasks-vision:1.2.2`，使用 CPU `IMAGE` 模式。模型随应用打包，镜片纹理从云端下载并校验后缓存在手机上。照片识别与合成在手机上完成。[模型来源、校验值及许可](../third-party/mediapipe-assets.md) |
+| 相册与前摄 | `IrisFit` 通过 `androidx.activity:activity:1.11.0` 打开系统选图器，并接收 Activity 重建后返回的结果。代码对选图接口保留 `expo-image-picker` 回退。前摄使用 `expo-camera`，按需申请权限。 |
 | 拖动对比与双眼细节 | Gesture Handler 处理拖动，Reanimated 更新图层裁剪范围及分隔线位置。双眼细节使用现有检测得到的眼睑边界，在界面中对原图和试戴图应用同一裁切范围。 |
-| 本地商品和购物车 | 商品目录（4 款内置款式、预设推荐、四分类）和轻量状态路由在本机运行。购物车通过 `expo-file-system` 将状态原子写入 `Paths.document/irisfit-cart.json`（临时文件写完覆盖移动）并校验加载，无需后端、在线支付或推荐模型。 |
+| 云端目录与本地购物车 | 商品、分类、人工配置的推荐和纹理由 GitHub Pages 发布。客户端用 ETag 检查更新，下载和校验失败时继续使用有效缓存。购物车独立保存 SKU 与数量，保留下架记录并支持移除。[目录和缓存设计](architecture.md#云端目录与本地缓存) |
+| 页面返回 | 商城和购物车保留本次会话的浏览位置，详情及试戴按入口返回。相册打开前暂存商品和返回路径，用于 Activity 重建后恢复选图和导航。[页面返回](architecture.md#页面返回与浏览状态) · [选图恢复](architecture.md#相册选图恢复) |
 
 ## 开发环境
 
@@ -57,11 +58,11 @@
    REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1 npx expo run:android --device "$DEVICE_SERIAL"
    ```
 
-   命令会构建和安装应用，并启动 Metro。手机出现系统安装确认时，核对包名 `io.github.dowdah.irisfit` 后确认。自定义 Kotlin 模块通过项目的 Expo Dev Client 开发版加载，运行时保持 Metro 在线。修改 Kotlin 代码或原生依赖后，重新执行构建和安装。
+   命令会构建和安装应用，并启动 Metro。手机出现系统安装确认时，核对包名 `io.github.dowdah.irisfit` 后确认。自定义 Kotlin 模块通过项目的 Expo Dev Client 开发版加载，运行时保持 Metro 在线。阶段 2.2b 需要包含目录持久化、纹理校验和动态试戴接口的新版 APK。修改 Kotlin 代码或原生依赖后，重新执行构建和安装。
 
-3. 从首页的推荐卡或分类列表进入商品详情，点「照片试戴」。再把商品加到购物车，通过该商品行的「照片试戴」重试。用「雾感灰 · 日抛」和「极光灰 · 月抛」检查同为灰色纹理时，商品名称、价格及主动加购仍各自对应。再用棕色商品验证另一套纹理。分别测试页面返回和 Android 系统返回，确认回到本次入口，进出试戴时购物车数量保持原样。
-4. 使用「从相册选图」或「前摄拍照」出图，拖动分隔线查看效果。进入「双眼细节」再点「返回全图」，确认原图和试戴图对齐，切换查看范围时分隔线位置保持。取消相册或用系统返回关闭前摄时，当前预览仍可用。点击「结束试戴」应清理预览并回到当前商品的选图界面。退出后立即试戴另一件商品，应开启独立会话。
-5. 用新版调试 APK 验证相册恢复。准备一张项目内置样张的相册副本，从购物车发起试戴并打开系统选图器。选图器保持打开时，可在 Android 16 通过 ADB 临时更改 Iris Fit 的应用语言触发 Activity 重建。确认样张后，应恢复原商品并出图，返回应到购物车。验证完成后恢复原应用语言并移除样张副本。相册恢复与双眼坐标依赖新版 Kotlin 模块，需要重新构建和安装 APK。
+3. 从首页推荐卡或分类列表打开商品详情，分别从详情和购物车发起试戴。用「雾感灰 · 日抛」和「极光灰 · 月抛」检查同为灰色纹理时，商品名称、价格和加购仍各自对应。再用棕色商品验证另一套纹理。用页面返回和 Android 系统返回确认回到原入口及滚动位置。从商城详情临时打开购物车，按系统返回应回到原详情。切回商城时检查分类、分类栏横向位置、推荐卡和列表位置。
+4. 使用「从相册选图」或「前摄拍照」出图，拖动分隔线查看效果。进入「双眼细节」再点「返回全图」，确认原图和试戴图对齐，切换查看范围时分隔线位置保持。取消相册、关闭前摄或取消相机权限弹窗后，确认当前预览、查看模式和分隔线保持。换图应复位查看模式及分隔线。「结束试戴」应清理预览并回到当前商品的选图界面。退出后立即试戴另一件商品，应开启独立会话。
+5. 用新版调试 APK 验证相册恢复。准备一张项目内置样张的相册副本。从商城打开商品详情，经详情右上角打开购物车，再从购物车打开另一件商品的详情并发起试戴。保持选图器打开，在 Android 16 上通过 ADB 临时更改应用语言触发 Activity 重建。确认样张后，应恢复原商品并出图，随后依次返回该商品详情、购物车、原详情和商城。验证完成后恢复原应用语言并移除相册样张副本。
 
    ```sh
    "$ANDROID_HOME/platform-tools/adb" -s "$DEVICE_SERIAL" shell cmd locale get-app-locales io.github.dowdah.irisfit --user 0
@@ -70,7 +71,8 @@
 
    若应用当前使用法语，测试时改用其他语言。恢复时再次运行 `set-app-locales`，传回原语言标签。原设置跟随系统时，省略 `--locales`。
 
-6. 试戴页在开发版提供「试戴样张」和「无脸对照」。验证端侧离线处理时，在手机上关闭 Wi‑Fi 和移动数据，保留 USB 转发与本机 Metro，再打开应用并点击「试戴样张」。正常样张应出图，无脸样张应提示换图并清除先前的预览，此时不显示双眼细节入口。在购物车调整数量并重启应用，核对本地记录仍在。
+6. 联网同步目录并等所选商品纹理就绪。关闭 Wi‑Fi 和移动数据，保留 USB 转发与本机 Metro，再冷启动应用。首页应显示缓存目录及「离线缓存 · 点按重试」。进入试戴并点开发版的「试戴样张」应离线出图。「无脸对照」应提示换图并清除先前预览。在购物车调整数量并重启应用，核对本地记录。
+7. 用无目录缓存的测试环境重复断网冷启，确认商城显示空态。恢复网络后点「重新连接云端」，应加载目录。另用保留目录但缺少所选纹理的测试环境冷启，恢复网络后直接在试戴页点「重新下载试戴纹理」，确认出图。
 
 调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。
 
@@ -93,6 +95,22 @@
 - 在系统选图器保持打开时触发 `MainActivity` 销毁和重建。确认样张后恢复「极光灰 · 月抛」并出图，返回购物车。移除待恢复记录后重试，应用回到商城。该版本通过 TypeScript 检查、Android JS bundle 导出和 Gradle 调试构建并装机验证。
 - [PR #5](https://github.com/dowdah/iris-fit-android/pull/5) 合入主分支前完成两轮独立审查，修复选图恢复写入/清理竞态与交互无障碍细节，通过 TypeScript、Gradle Kotlin 模块编译、Android JS bundle 导出及隔离纯逻辑单测后以 squash merge 合入 `main`（该审查修复提交未重新装机复测）。
 
-阶段 3 将使用内置 JavaScript bundle 的交付 APK 验证离线启动和首版流程。
+## 阶段 2.2b 实测结果
+
+在 Android 16 实体机 `NE2210` 上使用 Debug APK 和 USB 转发的 Metro 完成以下验收。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 首次同步与上新 | 无缓存联网冷启同步 `2026-12-01.1`，落盘灰、棕纹理并出图。部署 `2026-12-01.2-test` 后，下拉刷新新增第 5 个分类「星光派对」和商品「翡翠星眸 · 日抛」。横向分类切换、加购和新纹理试戴通过。 |
+| 离线与重连 | 有缓存断网冷启能浏览目录并离线出图。无缓存断网冷启出现商城空态，恢复网络后点按重试同步 5 款。仅缺少一款纹理时，可重连后在试戴页下载并自动重试已选样张。 |
+| 缓存与完整性 | 模拟纹理写入和目录写入失败时，旧目录逐字节保留，旧款仍可离线出图，解除故障后重试成功。HTTP 304 未重写目录快照，并清理了人工放置的孤立测试文件。PNG 头和摘要正确但像素数据损坏的合成纹理被拒绝。 |
+| 购物车与返回 | 在售记录和下架测试记录同屏展示，下架记录可单独移除，移除结果已落盘。商城同一会话内保留分类、分类栏横向位置、推荐卡和列表位置，购物车与详情保留滚动位置，临时打开购物车可返回原详情。隐藏页面的触摸和 Android 无障碍树检查通过。 |
+| 试戴与选图恢复 | 取消前摄、相册或相机权限弹窗时保留试戴预览、查看模式与分隔线，换图或结束试戴时复位。选图期间触发 `MainActivity` 重建后，断网可恢复「翡翠星眸 · 日抛」出图并返回购物车。使用 Android 原生选图器另验证了「商品详情 → 购物车 → 原商品详情 → 商城」的逐级返回。 |
+
+阶段内通过了 Expo 依赖检查、Expo Doctor 20/20、干净 Prebuild、Gradle Debug 构建和装机。最终独立复审 `8e107b3` 未发现 P0 或 P1，TypeScript、差异空白检查、Android JS 导出和 4 组隔离回归均通过。合并时 PR 无 GitHub Checks，阶段代码以 `37baf71` 合入 `main`。[PR #6 验收与审查记录](https://github.com/dowdah/iris-fit-android/pull/6)
+
+启用 TalkBack 后检查了详情无障碍树，系统通知权限弹窗打断连续读屏遍历。厂商选图器有一次临时 JPEG 读取失败，已用经校验的公开 PNG 和 Android 原生选图器完成重建验收。截至 2026-12-01，线上测试目录回落至 4 款的发布联测仍待执行，孤立文件清理已通过人工测试文件验证。
+
+阶段 3 将使用内置 JavaScript bundle 的独立 APK，验证联网首次同步和缓存后的离线启动。
 
 参考：[Expo 本地 Android 构建](https://docs.expo.dev/guides/local-app-development/) · [自定义原生代码](https://docs.expo.dev/workflow/customizing/) · [MediaPipe Android 示例](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/face_landmarker/android)
