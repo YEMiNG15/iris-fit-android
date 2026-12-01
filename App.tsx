@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { AppState, BackHandler, StyleSheet, ToastAndroid, View } from 'react-native';
@@ -8,10 +8,25 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import IrisFit, { type TryOnPhotoPickerResult } from './modules/iris-fit/src/IrisFitModule';
 import { CartProvider, useCart } from './src/cart/CartContext';
+import { CatalogProvider, useCatalog } from './src/catalog/CatalogContext';
 import BottomTabBar, { type AppTab } from './src/components/BottomTabBar';
 import MorphToast from './src/components/MorphToast';
 import { PressableProvider } from './src/components/pressable';
 import { getProductById } from './src/data/catalog';
+import {
+  activeScreen,
+  activeScreenKey,
+  getReturnPath,
+  goBack,
+  openCart,
+  pushScreen,
+  removeUnavailableScreens,
+  restoreTryOn,
+  selectTab,
+  startNavigation,
+  updateFromScreen,
+  viewTryOnProduct,
+} from './src/navigation';
 import CartScreen from './src/screens/CartScreen';
 import ProductDetailScreen from './src/screens/ProductDetailScreen';
 import ShopHomeScreen from './src/screens/ShopHomeScreen';
@@ -30,34 +45,55 @@ import {
 } from './src/tryOnRecovery';
 import type { Product } from './src/types/catalog';
 
-type AppRoute =
-  | { screen: AppTab }
-  | { screen: 'detail'; productId: string }
-  | (PendingTryOnContext & {
-      screen: 'tryon';
-      recoveredPhotoUri?: string;
-      recoveryNotice?: string;
-    });
+type ToastState = {
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+};
 
 function IrisFitShell() {
   const reducedMotion = useAppReducedMotion();
+  const { catalog, productsById, hydrated: catalogHydrated } = useCatalog();
   const { summary, addItem } = useCart();
-  const [route, setRoute] = useState<AppRoute>({ screen: 'shop' });
+  const [navigation, setNavigation] = useState(startNavigation);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
   const userStartedActionRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const product = 'productId' in route ? getProductById(route.productId) : undefined;
+  const screen = activeScreen(navigation);
+  const screenKey = activeScreenKey(navigation);
+  const top = navigation.stack.at(-1);
+  const cartScreenKey = top?.screen === 'cart' ? top.key : 'cart';
+  const shownTab = screen === 'shop' || screen === 'cart' ? screen : null;
+  const shownTabRef = useRef(shownTab);
+  shownTabRef.current = shownTab;
+  const hasUnavailableScreen = catalogHydrated && catalog !== null && navigation.stack.some(
+    (entry) => 'productId' in entry && !getProductById(productsById, entry.productId),
+  );
 
-  const clearCartNotice = useCallback(() => {
+  const clearToast = useCallback(() => {
     if (noticeTimerRef.current) {
       clearTimeout(noticeTimerRef.current);
       noticeTimerRef.current = null;
     }
-    setCartNotice(null);
+    setToast(null);
   }, []);
+
+  const showToast = useCallback(
+    (nextToast: ToastState) => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+      setToast(nextToast);
+      noticeTimerRef.current = setTimeout(() => {
+        noticeTimerRef.current = null;
+        setToast(null);
+      }, 3200);
+    },
+    [],
+  );
 
   useEffect(() => {
     return () => {
@@ -68,17 +104,28 @@ function IrisFitShell() {
   }, []);
 
   useEffect(() => {
+    if (!hasUnavailableScreen) return;
+    setNavigation((current) => removeUnavailableScreens(
+      current, (id) => !!getProductById(productsById, id),
+    ));
+    if (top && 'productId' in top && !getProductById(productsById, top.productId)) {
+      showToast({ message: '该商品已从云端下架，已返回上一页。' });
+    }
+  }, [hasUnavailableScreen, productsById, top, showToast]);
+
+  useEffect(() => {
     let active = true;
     let handled = false;
     let recovery = Promise.resolve();
 
     function handleRecoveryError(context: PendingTryOnContext | null) {
       if (context) {
-        setRoute({
+        setNavigation(restoreTryOn({
           screen: 'tryon',
-          ...context,
+          productId: context.productId,
+          source: context.source,
           recoveryNotice: '无法恢复相册照片，请重新选图。',
-        });
+        }, context.returnPath));
       } else {
         ToastAndroid.show('无法恢复本次试戴，请重新选择商品。', ToastAndroid.LONG);
       }
@@ -122,7 +169,9 @@ function IrisFitShell() {
       userStartedActionRef.current = true;
       const context = consumePendingTryOnContext();
       if (context && (uri || canceled)) {
-        setRoute({ screen: 'tryon', ...context, recoveredPhotoUri: uri });
+        setNavigation(restoreTryOn({
+          screen: 'tryon', productId: context.productId, source: context.source, recoveredPhotoUri: uri,
+        }, context.returnPath));
       } else {
         discardCachedPhoto(uri ?? null);
         if (!canceled) handleRecoveryError(context);
@@ -151,13 +200,13 @@ function IrisFitShell() {
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (route.screen === 'shop' || route.screen === 'tryon') return false;
-      clearCartNotice();
-      setRoute({ screen: 'shop' });
+      if (screen === 'shop' || screen === 'tryon') return false;
+      clearToast();
+      setNavigation((current) => updateFromScreen(current, screenKey, goBack));
       return true;
     });
     return () => subscription.remove();
-  }, [route.screen, clearCartNotice]);
+  }, [screen, screenKey, clearToast]);
 
   function markUserAction() {
     if (userStartedActionRef.current) return;
@@ -176,41 +225,58 @@ function IrisFitShell() {
     })();
   }
 
-  function openProductDetail(productId: string) {
+  function openProductDetail(origin: number | AppTab, productId: string) {
     markUserAction();
-    clearCartNotice();
-    setRoute({ screen: 'detail', productId });
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
+      screen: 'detail', productId,
+    })));
   }
 
-  function enterTryOn(product: Product, source: PendingTryOnContext['source']) {
+  function enterTryOn(origin: number | AppTab, selectedProduct: Product, source: PendingTryOnContext['source']) {
     markUserAction();
-    clearCartNotice();
-    setRoute({ screen: 'tryon', productId: product.id, source });
-  }
-
-  function handleAddToCart(product: Product) {
-    addItem(product.id);
-    if (noticeTimerRef.current) {
-      clearTimeout(noticeTimerRef.current);
-    }
-    setCartNotice(`已加入购物车：${product.name}`);
-    noticeTimerRef.current = setTimeout(() => {
-      noticeTimerRef.current = null;
-      setCartNotice(null);
-    }, 3200);
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
+      screen: 'tryon', productId: selectedProduct.id, source,
+    })));
   }
 
   function openTab(tab: AppTab) {
     markUserAction();
-    clearCartNotice();
-    setRoute({ screen: tab });
+    clearToast();
+    setNavigation((current) => selectTab(current, tab));
   }
 
-  const showBottomBar = route.screen === 'shop' || route.screen === 'cart';
-  const routeKey = product ? `${route.screen}-${product.id}` : route.screen;
-  const routeEntering = route.screen === 'detail'
-    ? getDetailEnterAnimation(reducedMotion)
-    : getTabEnterAnimation(reducedMotion);
+  function returnToPreviousScreen(origin: number) {
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, origin, goBack));
+  }
+
+  function showCart(origin: number | AppTab) {
+    markUserAction();
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, origin, openCart));
+  }
+
+  function showTryOnProduct(origin: number, productId: string) {
+    clearToast();
+    setNavigation((current) => updateFromScreen(
+      current, origin, (previous) => viewTryOnProduct(previous, productId),
+    ));
+  }
+
+  function handleAddToCart(selectedProduct: Product) {
+    addItem(selectedProduct.id);
+    showToast({
+      message: `已加入购物车：${selectedProduct.name}`,
+      actionLabel: '去购物车',
+      onAction: () => showCart(screenKey),
+    });
+  }
+
+  const tryOnProduct = top?.screen === 'tryon'
+    ? getProductById(productsById, top.productId)
+    : undefined;
 
   return (
     <PressableProvider
@@ -223,66 +289,104 @@ function IrisFitShell() {
       }}
       defaultFeedback={{ haptic: true, hapticType: 'light' }}
     >
-      <SafeAreaView
-        style={styles.container}
-        edges={showBottomBar ? ['top', 'left', 'right'] : undefined}
-      >
-        <View style={styles.body}>
-          <Animated.View key={routeKey} entering={routeEntering} style={styles.screenStage}>
-            {route.screen === 'detail' && product ? (
+      <View style={styles.container}>
+        <ScreenLayer active={shownTab === 'shop'} tab>
+          <ShopHomeScreen
+            onSelectProduct={(selectedProduct) => openProductDetail('shop', selectedProduct.id)}
+            onNotify={(message) => {
+              if (shownTabRef.current === 'shop') showToast({ message });
+            }}
+          />
+        </ScreenLayer>
+        <ScreenLayer active={shownTab === 'cart'} tab>
+          <CartScreen
+            onOpenProductDetail={(productId) => openProductDetail(cartScreenKey, productId)}
+            onTryOn={(selectedProduct) => enterTryOn(cartScreenKey, selectedProduct, 'cart')}
+            onBrowseShop={() => openTab('shop')}
+          />
+        </ScreenLayer>
+        {navigation.stack.map((entry, index) => {
+          if (entry.screen !== 'detail') return null;
+          const detailProduct = getProductById(productsById, entry.productId);
+          if (!detailProduct) return null;
+          const previous = navigation.stack[index - 1]?.screen ?? navigation.tab;
+
+          return (
+            <ScreenLayer
+              key={entry.key}
+              active={entry === top}
+              entering={getDetailEnterAnimation(reducedMotion)}
+            >
               <ProductDetailScreen
-                product={product}
+                product={detailProduct}
                 cartCount={summary.totalQuantity}
-                onBack={() => openTab('shop')}
-                onTryOn={(product) => enterTryOn(product, 'detail')}
+                backLabel={previous === 'cart' ? '返回购物车' : '返回商城'}
+                onBack={() => returnToPreviousScreen(entry.key)}
+                onTryOn={(selectedProduct) => enterTryOn(entry.key, selectedProduct, 'detail')}
                 onAddToCart={handleAddToCart}
-                onOpenCart={() => openTab('cart')}
+                onOpenCart={() => showCart(entry.key)}
               />
-            ) : route.screen === 'tryon' && product ? (
-              <TryOnScreen
-                product={product}
-                source={route.source}
-                recoveredPhotoUri={route.recoveredPhotoUri}
-                recoveryNotice={route.recoveryNotice}
-                onBack={() => {
-                  if (route.source === 'cart') openTab('cart');
-                  else openProductDetail(route.productId);
-                }}
-                onCameraOpenChange={setCameraOpen}
-                onOpenProductDetail={openProductDetail}
-                onAddToCart={handleAddToCart}
-              />
-            ) : route.screen === 'cart' ? (
-              <CartScreen
-                onOpenProductDetail={openProductDetail}
-                onTryOn={(product) => enterTryOn(product, 'cart')}
-                onBrowseShop={() => openTab('shop')}
-              />
-            ) : (
-              <ShopHomeScreen onSelectProduct={(product) => openProductDetail(product.id)} />
-            )}
-          </Animated.View>
-        </View>
+            </ScreenLayer>
+          );
+        })}
+        {top?.screen === 'tryon' && tryOnProduct && (
+          <ScreenLayer key={top.key} active entering={getTabEnterAnimation(reducedMotion)}>
+            <TryOnScreen
+              product={tryOnProduct}
+              source={top.source}
+              returnPath={getReturnPath(navigation)}
+              recoveredPhotoUri={top.recoveredPhotoUri}
+              recoveryNotice={top.recoveryNotice}
+              onBack={() => returnToPreviousScreen(top.key)}
+              onCameraOpenChange={setCameraOpen}
+              onOpenProductDetail={(productId) => showTryOnProduct(top.key, productId)}
+              onAddToCart={handleAddToCart}
+            />
+          </ScreenLayer>
+        )}
 
         <MorphToast
-          visible={cartNotice !== null}
-          message={cartNotice}
-          actionLabel="去购物车"
-          onAction={() => openTab('cart')}
-          onDismiss={clearCartNotice}
+          visible={toast !== null}
+          message={toast?.message ?? ''}
+          actionLabel={toast?.actionLabel}
+          onAction={toast?.onAction}
+          onDismiss={clearToast}
           suppressed={cameraOpen}
         />
 
-        {showBottomBar && (
+        {shownTab && (
           <BottomTabBar
-            activeTab={route.screen}
+            activeTab={shownTab}
             cartCount={summary.totalQuantity}
             onSelectTab={openTab}
           />
         )}
         <StatusBar style="dark" />
-      </SafeAreaView>
+      </View>
     </PressableProvider>
+  );
+}
+
+type ScreenLayerProps = {
+  active: boolean;
+  tab?: boolean;
+  entering?: ComponentProps<typeof Animated.View>['entering'];
+  children: ReactNode;
+};
+
+function ScreenLayer({ active, tab, entering, children }: ScreenLayerProps) {
+  return (
+    <SafeAreaView
+      style={[styles.layer, !active && styles.inactiveLayer]}
+      edges={tab ? ['top', 'left', 'right'] : undefined}
+      pointerEvents={active ? 'auto' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!active}
+    >
+      <Animated.View style={styles.screenStage} entering={entering}>
+        {children}
+      </Animated.View>
+    </SafeAreaView>
   );
 }
 
@@ -290,9 +394,11 @@ export default function App() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <CartProvider>
-          <IrisFitShell />
-        </CartProvider>
+        <CatalogProvider>
+          <CartProvider>
+            <IrisFitShell />
+          </CartProvider>
+        </CatalogProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -306,8 +412,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.lightBg,
   },
-  body: {
-    flex: 1,
+  layer: {
+    ...StyleSheet.absoluteFill,
+  },
+  inactiveLayer: {
+    opacity: 0,
   },
   screenStage: {
     flex: 1,

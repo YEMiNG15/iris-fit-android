@@ -1,9 +1,12 @@
 package expo.modules.irisfit
 
+import android.system.Os
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.io.FileOutputStream
 
 class IrisFitModule : Module() {
   private var renderer: TryOnRenderer? = null
@@ -36,13 +39,41 @@ class IrisFitModule : Module() {
       }
     }
 
-    AsyncFunction("renderTryOn") { photoUri: String, lensId: String ->
+    AsyncFunction("persistCatalogSnapshot") { json: String ->
+      val directory = checkNotNull(appContext.reactContext?.filesDir)
+      val target = File(directory, "irisfit-catalog.json")
+      synchronized(catalogWriteLock) {
+        val temporary = File(directory, "${target.name}.tmp")
+        try {
+          FileOutputStream(temporary).use { stream ->
+            stream.write(json.toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+          }
+          // Both paths are in filesDir. rename replaces the old snapshot atomically.
+          Os.rename(temporary.path, target.path)
+        } finally {
+          temporary.delete()
+        }
+      }
+    }
+
+    AsyncFunction("verifyLensTexture") { fileUri: String, expectedSha256: String ->
+      val context = appContext.reactContext?.applicationContext
+      if (context == null) {
+        mapOf("valid" to false, "code" to "app-unavailable")
+      } else {
+        val activeRenderer = renderer ?: TryOnRenderer(context).also { renderer = it }
+        activeRenderer.verifyLensTexture(fileUri, expectedSha256)
+      }
+    }
+
+    AsyncFunction("renderTryOn") { photoUri: String, textureUri: String, cacheKey: String ->
       val context = appContext.reactContext?.applicationContext
       if (context == null) {
         mapOf("status" to "error", "code" to "app-unavailable")
       } else {
         val activeRenderer = renderer ?: TryOnRenderer(context).also { renderer = it }
-        activeRenderer.render(photoUri, lensId)
+        activeRenderer.render(photoUri, textureUri, cacheKey)
       }
     }
 
@@ -54,5 +85,9 @@ class IrisFitModule : Module() {
       renderer?.close()
       renderer = null
     }
+  }
+
+  private companion object {
+    val catalogWriteLock = Any()
   }
 }

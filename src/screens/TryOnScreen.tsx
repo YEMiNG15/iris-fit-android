@@ -6,10 +6,13 @@ import {
   BackHandler,
   StyleSheet,
   Text,
+  ToastAndroid,
   View,
 } from 'react-native';
+import { cancelAnimation, useSharedValue } from 'react-native-reanimated';
 
 import IrisFit, { type TryOnResult } from '../../modules/iris-fit/src/IrisFitModule';
+import { useCatalog } from '../catalog/CatalogContext';
 import FrontCamera from '../components/FrontCamera';
 import LensPreview from '../components/LensPreview';
 import { NumberFlow } from '../components/number-flow';
@@ -33,6 +36,7 @@ const FIXTURES = [
 type TryOnScreenProps = {
   product: Product;
   source: PendingTryOnContext['source'];
+  returnPath: NonNullable<PendingTryOnContext['returnPath']>;
   recoveredPhotoUri?: string;
   recoveryNotice?: string;
   onBack: () => void;
@@ -49,6 +53,7 @@ function failureMessage(result: Exclude<TryOnResult, { status: 'ok' }>) {
       return '无法可靠定位双眼，请换一张双眼清晰的单人照片。';
     case 'error':
       if (result.code === 'unreadable-photo') return '无法读取照片，请重新选图。';
+      if (result.code === 'lens-not-ready') return '云端镜片纹理尚未下载完成，请点击重试或稍候。';
       return __DEV__ ? `试戴处理失败，请重试。 (${result.code})` : '试戴处理失败，请重试。';
   }
 }
@@ -77,6 +82,7 @@ function releasePhoto(uri: string) {
 export default function TryOnScreen({
   product,
   source,
+  returnPath,
   recoveredPhotoUri,
   recoveryNotice,
   onBack,
@@ -84,15 +90,24 @@ export default function TryOnScreen({
   onOpenProductDetail,
   onAddToCart,
 }: TryOnScreenProps) {
-  const [result, setResult] = useState<TryOnResult | null>(null);
+  const [rendered, setRendered] = useState<{ lensKey: string | null; result: TryOnResult } | null>(null);
   const [showEyeDetail, setShowEyeDetail] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(recoveryNotice ?? null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inputBusy, setInputBusy] = useState(false);
+  const dividerRatio = useSharedValue(0.5);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const { lensStates, retryLensTexture } = useCatalog();
+  const lensState = lensStates[product.lensId];
+  const canRetryLens = lensState?.status === 'idle' || lensState?.status === 'error';
+  const lensKey = lensState?.status === 'ready' ? lensState.cacheKey : null;
+  const result = rendered && rendered.lensKey === lensKey ? rendered.result : null;
+  const lensStateRef = useRef(lensState);
+  lensStateRef.current = lensState;
 
   const photoUri = useRef<string | null>(null);
+  const requestedLensKey = useRef<string | null>(null);
   const requestId = useRef(0);
   const mounted = useRef(false);
   const choosingInput = useRef(false);
@@ -126,28 +141,57 @@ export default function TryOnScreen({
     if (recoveredPhotoUri) choosePhoto(recoveredPhotoUri);
   }, [recoveredPhotoUri]);
 
-  function endTryOn(message: string | null = null) {
+  useEffect(() => {
+    if (photoUri.current && requestedLensKey.current !== lensKey) {
+      setRendered(null);
+      void render(photoUri.current);
+    }
+  }, [lensKey]);
+
+  function endTryOn() {
     requestId.current += 1;
     imageTiming.current = null;
     const previous = photoUri.current;
     photoUri.current = null;
-    setResult(null);
+    setRendered(null);
     setShowEyeDetail(false);
+    resetDivider();
     setLoading(false);
-    setNotice(message);
+    setNotice(null);
     if (previous) releasePhoto(previous);
   }
 
+  function showInputError(message: string) {
+    if (photoUri.current) ToastAndroid.show(message, ToastAndroid.LONG);
+    else setNotice(message);
+  }
+
+  function resetDivider() {
+    cancelAnimation(dividerRatio);
+    dividerRatio.value = 0.5;
+  }
+
   async function render(uri: string) {
+    const activeLens = lensStateRef.current;
     const id = ++requestId.current;
-    const startedAt = performance.now();
     imageTiming.current = null;
     setNotice(null);
+    if (!activeLens || activeLens.status !== 'ready' || !activeLens.uri) {
+      requestedLensKey.current = null;
+      setLoading(false);
+      setRendered({ lensKey: null, result: { status: 'error', code: 'lens-not-ready' } });
+      return;
+    }
+
+    const textureUri = activeLens.uri;
+    const cacheKey = activeLens.cacheKey;
+    requestedLensKey.current = cacheKey;
+    const startedAt = performance.now();
     setLoading(true);
     const next = await queuePhotoWork(async (): Promise<TryOnResult | null> => {
       if (id !== requestId.current) return null;
       try {
-        return await IrisFit.renderTryOn(uri, product.lensId);
+        return await IrisFit.renderTryOn(uri, textureUri, cacheKey);
       } catch {
         return { status: 'error', code: 'module-unavailable' };
       }
@@ -156,7 +200,7 @@ export default function TryOnScreen({
     if (__DEV__ && next.status === 'ok') {
       imageTiming.current = { uri: next.previewUri, startedAt };
     }
-    setResult(next);
+    setRendered({ lensKey: cacheKey, result: next });
     setLoading(false);
   }
 
@@ -169,8 +213,9 @@ export default function TryOnScreen({
     photoUri.current = uri;
     if (previous !== uri) {
       if (previous) releasePhoto(previous);
-      setResult(null);
+      setRendered(null);
       setShowEyeDetail(false);
+      resetDivider();
     }
     void render(uri);
   }
@@ -179,7 +224,8 @@ export default function TryOnScreen({
     if (choosingInput.current) return;
     choosingInput.current = true;
     setInputBusy(true);
-    savePendingTryOnContext({ productId: product.id, source });
+    cancelAnimation(dividerRatio);
+    savePendingTryOnContext({ productId: product.id, source, returnPath });
     try {
       const picked = IrisFit.pickTryOnPhoto
         ? await IrisFit.pickTryOnPhoto()
@@ -193,7 +239,7 @@ export default function TryOnScreen({
         if (uri) choosePhoto(uri);
       }
     } catch {
-      if (mounted.current) endTryOn('无法打开相册，请重试。');
+      if (mounted.current) showInputError('无法打开相册，请重试。');
     } finally {
       choosingInput.current = false;
       if (mounted.current) {
@@ -212,10 +258,14 @@ export default function TryOnScreen({
         ? cameraPermission
         : await requestCameraPermission();
       if (!mounted.current) return;
-      if (permission.granted) setCameraOpen(true);
-      else endTryOn('相机权限未开启，可从相册选图或在系统设置中允许拍照。');
+      if (permission.granted) {
+        cancelAnimation(dividerRatio);
+        setCameraOpen(true);
+      } else {
+        showInputError('相机权限未开启，可从相册选图或在系统设置中允许拍照。');
+      }
     } catch {
-      if (mounted.current) endTryOn('无法打开相机，请重试。');
+      if (mounted.current) showInputError('无法打开相机，请重试。');
     } finally {
       choosingInput.current = false;
       if (mounted.current) setInputBusy(false);
@@ -243,7 +293,7 @@ export default function TryOnScreen({
           }}
           onFailure={() => {
             setCameraOpen(false);
-            endTryOn('拍照失败，请重试。');
+            showInputError('拍照失败，请重试。');
           }}
         />
       </View>
@@ -338,6 +388,7 @@ export default function TryOnScreen({
             key={result.originalUri}
             photo={result}
             crop={showEyeDetail ? eyeCrop : null}
+            split={dividerRatio}
             onPreviewLoad={previewLoaded}
           />
         )}
@@ -346,15 +397,33 @@ export default function TryOnScreen({
             <ActivityIndicator accessibilityLabel="正在处理照片" color={COLORS.lightAccent} />
           </View>
         )}
-        {!loading && (notice || (result && result.status !== 'ok')) && (
-          <Text accessibilityLiveRegion="polite" style={styles.message}>
-            {notice ?? (result && result.status !== 'ok' ? failureMessage(result) : null)}
-          </Text>
-        )}
-        {!loading && !notice && !result && (
-          <Text style={styles.emptyPrompt}>
-            选择相册照片或前摄拍照，即可离线试戴「{product.name}」
-          </Text>
+        {!loading && result?.status !== 'ok' && (
+          <View style={styles.messageBox}>
+            {notice || result ? (
+              <Text accessibilityLiveRegion="polite" style={styles.message}>
+                {notice ?? (result ? failureMessage(result) : null)}
+              </Text>
+            ) : (
+              <Text style={styles.emptyPrompt}>
+                {lensState?.status === 'downloading'
+                  ? `正在下载「${product.name}」的云端试戴纹理...`
+                  : canRetryLens
+                    ? `「${product.name}」的试戴纹理尚未就绪，请点击下方按钮下载。`
+                    : `选择相册照片或前摄拍照，即可离线试戴「${product.name}」`}
+              </Text>
+            )}
+            {canRetryLens && (
+              <Pressable
+                accessibilityRole="button"
+                pressAnimation={{ scale: 0.95, useSpring: true }}
+                feedback={{ haptic: true, hapticType: 'light' }}
+                onPress={() => void retryLensTexture(product.lensId)}
+                style={styles.retryLensButton}
+              >
+                <Text style={styles.retryLensButtonText}>重新下载试戴纹理</Text>
+              </Pressable>
+            )}
+          </View>
         )}
       </View>
 
@@ -367,7 +436,7 @@ export default function TryOnScreen({
           style={styles.productInfo}
         >
           <LensPreview
-            lensId={product.lensId}
+            textureUri={lensState?.uri ?? null}
             swatchHex={product.swatchHex}
             ringHex={product.ringHex}
             size={46}
@@ -541,6 +610,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     lineHeight: 20,
+  },
+  messageBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  retryLensButton: {
+    minHeight: LAYOUT.minTouchTarget,
+    borderRadius: 12,
+    backgroundColor: COLORS.darkStageBg,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryLensButtonText: {
+    color: COLORS.darkTextPrimary,
+    fontSize: 13,
+    fontWeight: '700',
   },
   productBar: {
     flexDirection: 'row',
