@@ -7,7 +7,7 @@
 | 决策 | 理由与边界 |
 | --- | --- |
 | React Native + Expo + TypeScript | 面向 Android 的应用界面，不把网站套入 WebView。Expo 管理构建与原生模块对接；首版不把 iOS 纳入交付。 |
-| Reacticx | 按需引入触控组件并保留上游许可与来源。阶段 0 已在 Android 真机验证分段控件的点按、双向拖动和选中状态，源码与许可见[分段控件来源](../src/components/segmented-control/SOURCE.md)。 |
+| Reacticx | 按需引入触控与动效组件并保留上游许可与来源。阶段 0 已在 Android 真机验证分段控件的点按、双向拖动和选中状态，阶段 2.1 扩展引入按压反馈、滚动数字、缩放轮播与分页指示器；源码与许可见 [segmented-control](../src/components/segmented-control/SOURCE.md)、[pressable](../src/components/pressable/SOURCE.md)、[number-flow](../src/components/number-flow/SOURCE.md)、[scale-carousel](../src/components/scale-carousel/SOURCE.md) 与 [pagination](../src/components/pagination/SOURCE.md)。 |
 | Expo 本地 Kotlin 模块 | 模块源文件位于 `modules/iris-fit`，由 Expo 自动链接，负责照片解码、关键点检测、镜片合成和预览缓存。 |
 | MediaPipe Face Landmarker | Android Gradle 依赖为 `com.google.mediapipe:tasks-vision:1.2.2`。使用 CPU `IMAGE` 模式，模型及镜片纹理随应用打包，试戴在手机上离线运行。 [模型来源、校验值及许可](../third-party/mediapipe-assets.md) |
 | 相册与前摄 | `IrisFit` 通过 `androidx.activity:activity:1.11.0` 打开系统选图器，并接收 Activity 重建后返回的选图结果。旧调试 APK 使用 `expo-image-picker` 兼容路径。`expo-camera` 提供前摄拍照，拍照时按需申请相机权限。 |
@@ -91,6 +91,7 @@
 - 使用内置样张验证全图与双眼细节、拖动对比、切换查看范围时保留分隔线位置。换成无脸样张或结束试戴后，双眼细节入口随预览清除。
 - 商品级试戴通过 Android 16 真机验证。两款灰色商品各自显示正确的价格和加购归属，棕色商品生成棕色预览。验证了详情与购物车的返回行为、前摄返回、相册取消及快速退出重进。
 - 在系统选图器保持打开时触发 `MainActivity` 销毁和重建。确认样张后恢复「极光灰 · 月抛」并出图，返回购物车。移除待恢复记录后重试，应用回到商城。该版本通过 TypeScript 检查、Android JS bundle 导出和 Gradle 调试构建并装机验证。
+- [PR #5](https://github.com/dowdah/iris-fit-android/pull/5) 合入主分支前完成两轮独立审查，修复选图恢复写入/清理竞态与交互无障碍细节，通过 TypeScript、Gradle Kotlin 模块编译、Android JS bundle 导出及隔离纯逻辑单测后以 squash merge 合入 `main`（该审查修复提交未重新装机复测）。
 
 阶段 3 将使用内置 JavaScript bundle 的交付 APK 验证离线启动和首版流程。
 
