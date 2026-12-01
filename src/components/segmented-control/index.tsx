@@ -20,6 +20,7 @@ import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import { BlurView, type BlurViewProps } from "expo-blur";
 import { impactAsync, ImpactFeedbackStyle } from "expo-haptics";
 import { scheduleOnRN } from "react-native-worklets";
+import { useAppReducedMotion } from "../../theme/motion";
 
 const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
@@ -41,6 +42,7 @@ const SegmentedControl: React.FC<ISegmentedControl> &
 }: ISegmentedControl):
   | (React.ReactNode & React.JSX.Element & React.ReactElement)
   | null => {
+  const reducedMotion = useAppReducedMotion();
   const theme = SegmentedControlPresets[preset];
   const finalSegmentedControlBackgroundColor =
     segmentedControlBackgroundColor ?? theme.segmentedControlBackgroundColor;
@@ -62,44 +64,52 @@ const SegmentedControl: React.FC<ISegmentedControl> &
   const activeScale = useSharedValue(1);
 
   const triggerBlur = useCallback(() => {
+    if (reducedMotion) return;
     blurAmount.value = withSequence<number>(
-      withTiming<number>(10, {
-        duration: 400,
+      withTiming<number>(6, {
+        duration: 220,
         easing: Easing.inOut(Easing.ease),
       }),
       withTiming<number>(0, {
-        duration: 400,
+        duration: 220,
         easing: Easing.inOut(Easing.ease),
       }),
     );
-  }, []);
+  }, [reducedMotion]);
 
   const triggerTapScale = useCallback(() => {
-    if (disableScaleEffect) return;
+    if (disableScaleEffect || reducedMotion) return;
     activeScale.value = withSequence<number>(
-      withTiming<number>(1.3, { duration: 350 }),
-      withSpring<number>(1, { stiffness: 10, damping: 5, mass: 0.8 }),
+      withTiming<number>(1.05, { duration: 140 }),
+      withSpring<number>(1, { stiffness: 260, damping: 16, mass: 0.75 }),
     );
-  }, [disableScaleEffect]);
+  }, [disableScaleEffect, reducedMotion]);
+  const triggerHaptic = useCallback((style: ImpactFeedbackStyle) => {
+    void impactAsync(style).catch(() => {});
+  }, []);
+
   const memoizedTabPressCallback = useCallback(
     (index: number) => {
       onChange(index);
       if (!isDragging.value) {
         triggerBlur();
         triggerTapScale();
-        impactAsync(ImpactFeedbackStyle.Medium);
+        triggerHaptic(ImpactFeedbackStyle.Medium);
       }
     },
-    [onChange, triggerBlur, triggerTapScale],
+    [onChange, triggerBlur, triggerTapScale, triggerHaptic],
   );
 
   useEffect(() => {
-    tabTranslate.value = withSpring<number>(currentIndex * translateValue, {
-      stiffness: 80,
-      damping: 90,
-      mass: 1,
-    });
-  }, [currentIndex, translateValue]);
+    const targetX = currentIndex * translateValue;
+    tabTranslate.value = reducedMotion
+      ? targetX
+      : withSpring<number>(targetX, {
+          stiffness: 260,
+          damping: 22,
+          mass: 0.85,
+        });
+  }, [currentIndex, translateValue, reducedMotion]);
 
   const animatedTabStyle = useAnimatedStyle<
     Partial<Pick<ViewStyle, "transform">>
@@ -121,18 +131,19 @@ const SegmentedControl: React.FC<ISegmentedControl> &
   });
 
   const panGesture = Gesture.Pan()
-    .minDistance(10)
+    .activeOffsetX([-10, 10])
+    .failOffsetY([-10, 10])
 
     .onStart(() => {
       isDragging.value = true;
       dragStartIndex.value = currentIndex;
       dragIndex.value = currentIndex;
-      if (disableScaleEffect) return;
-      activeScale.value = withSpring<number>(1.2, {
-        stiffness: 300,
-        damping: 15,
+      if (disableScaleEffect || reducedMotion) return;
+      activeScale.value = withSpring<number>(1.04, {
+        stiffness: 280,
+        damping: 18,
       });
-      scheduleOnRN(impactAsync, ImpactFeedbackStyle.Medium);
+      scheduleOnRN(triggerHaptic, ImpactFeedbackStyle.Medium);
     })
     .onUpdate((event) => {
       const tabWidth = (width - 4) / tabsCount;
@@ -142,7 +153,7 @@ const SegmentedControl: React.FC<ISegmentedControl> &
       if (newIndex !== dragIndex.value) {
         dragIndex.value = newIndex;
         scheduleOnRN(onChange, newIndex);
-        scheduleOnRN(impactAsync, ImpactFeedbackStyle.Rigid);
+        scheduleOnRN(triggerHaptic, ImpactFeedbackStyle.Rigid);
       }
     })
     .onEnd(() => {
@@ -153,7 +164,7 @@ const SegmentedControl: React.FC<ISegmentedControl> &
       });
       if (dragIndex.value !== dragStartIndex.value) {
         scheduleOnRN(triggerBlur);
-        scheduleOnRN(impactAsync, ImpactFeedbackStyle.Medium);
+        scheduleOnRN(triggerHaptic, ImpactFeedbackStyle.Medium);
       }
     })
     .onFinalize(() => {
