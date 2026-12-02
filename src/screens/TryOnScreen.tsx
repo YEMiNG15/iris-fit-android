@@ -628,6 +628,7 @@ export default function TryOnScreen({
             key={displayedProduct.id}
             product={displayedProduct}
             onAddToCart={onAddToCart}
+            waitingForComparison={mode === 'photo' && comparing && (loading || preparing || (!!lensUri && !notice))}
             primary
             style={styles.addCartButton}
           />

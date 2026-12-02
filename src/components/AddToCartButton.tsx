@@ -15,12 +15,13 @@ type AddToCartButtonProps = {
   variantId?: string;
   onSelectVariant?: (variantId: string) => void;
   onAddToCart: (product: Product, variantId?: string) => CartAddResult;
+  waitingForComparison?: boolean;
   style?: StyleProp<ViewStyle>;
   primary?: boolean;
 };
 
 export default function AddToCartButton({
-  product, variantId, onSelectVariant, onAddToCart, style, primary,
+  product, variantId, onSelectVariant, onAddToCart, waitingForComparison, style, primary,
 }: AddToCartButtonProps) {
   const { items, hydrated } = useCart();
   const insets = useSafeAreaInsets();
@@ -35,10 +36,11 @@ export default function AddToCartButton({
   const noStock = variants.length > 0 && !variants.some((variant) => variant.available !== false);
   const needsVariant = variants.length > 0 && !selected;
   const atLimit = !needsVariant && isAtLimit(selected?.id);
-  const disabled = !hydrated || atLimit || noStock;
+  const switchingVariantPicker = waitingForComparison && needsVariant;
+  const disabled = !hydrated || atLimit || noStock || switchingVariantPicker;
   const limitLabel = `已达 ${MAX_ITEM_QUANTITY} 件`;
   const label = !hydrated ? '正在读取购物车' : noStock ? '暂不可购'
-    : atLimit ? limitLabel : needsVariant ? '选择规格' : '加入购物车';
+    : atLimit ? limitLabel : switchingVariantPicker ? '正在切换款式' : needsVariant ? '选择规格' : '加入购物车';
   const displayKey = cartItemKey(product.id, selected?.id);
 
   useEffect(() => () => {
@@ -63,7 +65,7 @@ export default function AddToCartButton({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={disabled || needsVariant ? `${product.name}，${label}` : `将 ${product.name} 加入购物车`}
-        accessibilityState={{ disabled, busy: !hydrated }}
+        accessibilityState={{ disabled, busy: !hydrated || switchingVariantPicker }}
         disabled={disabled}
         pressAnimation={{ scale: 0.96, useSpring: true }}
         feedback={{ haptic: false }}
