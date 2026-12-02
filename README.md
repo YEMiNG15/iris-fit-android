@@ -27,7 +27,7 @@
 
 阶段 3 已合入 `main`（`c13133e`），完成独立 Release APK 构建，并在专用实体机上验证脱离 Metro 的联网首次同步、缓存离线冷启动及断网重连与 Activity 重建恢复；用户侧交付 APK 自测通过。[真机构建和验证](doc/environment-and-decisions.md#真机构建和验证) · [阶段 3 实测记录](doc/environment-and-decisions.md#阶段-3-实测结果) · [PR #8](https://github.com/dowdah/iris-fit-android/pull/8)
 
-阶段 4 的前摄实时预览已通过 Android 16 真机的独立 arm64 Release 验收。验证范围包括双模式与 GPU／CPU 四种组合、权限和前后台恢复、偏好持久化，以及照片试戴回归。商品详情与购物车的「试戴」入口也已在新版 APK 上复验。阶段分支的 PR 保持打开供用户实测。[实时预览架构](doc/architecture.md#实时预览) · [阶段 4 实测记录](doc/environment-and-decisions.md#阶段-4-实测结果) · [PR #9](https://github.com/dowdah/iris-fit-android/pull/9)
+阶段 4 的前摄实时预览已通过 Android 16 真机的独立 arm64 Release 验收。验证范围包括双模式与 GPU／CPU 四种组合、权限和前后台恢复、偏好持久化，以及照片试戴回归。商品详情与购物车的「试戴」入口也已在新版 APK 上复验。用户确认新版 APK 实测通过，PR #9 已 squash 合入 `main`（`844b5d7`）。[实时预览架构](doc/architecture.md#实时预览) · [阶段 4 实测记录](doc/environment-and-decisions.md#阶段-4-实测结果) · [PR #9](https://github.com/dowdah/iris-fit-android/pull/9)
 
 ## 技术文档
 
