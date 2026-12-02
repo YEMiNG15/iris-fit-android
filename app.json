@@ -10,6 +10,8 @@
       ["expo-build-properties", { "android": { "minSdkVersion": 28, "enableMinifyInReleaseBuilds": true } }],
       ["expo-image-picker", { "microphonePermission": false }],
       ["expo-camera", { "recordAudioAndroid": false }],
+      "expo-secure-store",
+      "./plugins/withAccountNetworkSecurity",
       [
         "expo-dev-client",
         {
