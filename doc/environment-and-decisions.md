@@ -209,8 +209,68 @@ TypeScript 检查、差异空白检查、Android JavaScript bundle 导出和 Imp
 
 ### 阶段 4 已知问题
 
-- **P2 · 严重相机错误后的重试入口。** 此时切换 GPU 或 CPU 可能隐藏重试入口。切换渲染模式或离开后重新进入实时预览可重新发起相机绑定。
-- **P2 · CPU 持续初始化失败。** MediaPipe 可能在后续分析帧上反复尝试初始化并报告错误。
+- **P2 · 严重相机错误后的重试入口。** 阶段 4 中切换 GPU 或 CPU 可能隐藏重试入口。阶段 5.1 已修复。
+- **P2 · CPU 持续初始化失败。** 阶段 4 中 MediaPipe 可能在后续分析帧上反复尝试初始化并报告错误。阶段 5.1 已修复。 [两项 P2 的回归结果](#阶段-51-实测结果)
 - **单脸跟踪。** 实时检测上限为一张脸，当前不提供多人入镜提示。
+
+## 阶段 5.1 实测结果
+
+2026-12-02 在专用机 `1806aaaa`（OnePlus NE2210，Android 16）完成 Debug 故障注入和独立 Release 回归。构建提交为 `d59c30c`，`b60058b` 补充了脚本的实时日志采集命令。TypeScript、差异空白、脚本语法和 8 项 Kotlin 单元测试均通过。
+
+| 场景 | 验收结果 |
+| --- | --- |
+| Debug · 相机绑定失败 | GPU→CPU 和 CPU→GPU 各验证一次。切换后故障提示和「重试」均保留。点按后新增一次相机绑定，绑定成功后按当前偏好初始化推理。 |
+| Debug · CPU 初始化失败 | 两种渲染模式各验证主动选择 CPU 和 GPU 失败后回退 CPU，共四组。每组连续至少五帧未触发新的初始化。点「重试」后检测器恢复，沿用当前相机绑定。 |
+| Release · 两种渲染模式与 GPU／CPU | 四种组合均收到分析结果。单独切换推理方式不重绑相机，切换渲染模式重绑一次。「对比原眼」、前后台恢复和连续进出实时预览 12 轮均通过。 |
+| Release · 权限与偏好 | 强制停止并冷启动后保留流畅优先和 CPU。撤回权限后显示提示，从系统设置重新授权并返回后，同一应用进程恢复前摄。 |
+| Release · 照片试戴 | 系统标准选图器导入公开 PNG 后出图。全图视图及原图 87%、试戴 13% 的分隔位置在实时与照片往返后保留。打开照片前摄后按系统返回保留预览，「结束试戴」回到选图界面。 |
+
+带 R8 的 `arm64-v8a` Release APK 已脱离 Metro 覆盖安装，构建产物和设备安装包的 SHA-256 均为 `2c9644c461fec3ed8235beb3c23d524690d77daa860f1d4a5a63e3d00128a10c`。签名 v2 校验通过。包内包含 JavaScript bundle 与随包模型。调试样张和故障注入入口仅随 Debug 包打包。
+
+四种组合的短时跟踪更新频率为 17–28 Hz，原生照片出图耗时为 1421 毫秒。采样用于确认处理链路持续输出。设备负载、画面和暖机条件未统一，阶段 4 和 5.1 的数据无法用于判定性能变化。
+
+### 实时预览故障回归
+
+生成 Android 工程后，在仓库根目录执行 Kotlin 回归和 Debug 构建。
+
+```sh
+./android/gradlew -p android :iris-fit:testDebugUnitTest
+./android/gradlew -p android :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
+```
+
+在专用机启动 Debug 包并进入商品的试戴页。用 `sh scripts/live-preview-fault.sh watch` 持续采集日志，按对应场景设置渲染模式及推理偏好，再切回照片模式准备注入。触发标记在下一次对应操作时消耗。
+
+- 相机失败使用 `sh scripts/live-preview-fault.sh arm camera`。进入实时后切换推理方式，确认故障和重试入口保留，再点重试并核对绑定日志。分别验证 GPU→CPU 与 CPU→GPU。
+- CPU 初始化失败使用 `sh scripts/live-preview-fault.sh arm cpu`。验证 GPU 回退后 CPU 也失败时，选择 GPU 并使用 `sh scripts/live-preview-fault.sh arm gpu cpu`。进入实时后核对至少五帧无新增初始化，点重试后核对原相机绑定仍有效。两种渲染模式均需覆盖。
+- 用 `sh scripts/live-preview-fault.sh clear` 清除剩余标记。 [专用机复现脚本](../scripts/live-preview-fault.sh)
+
+## 阶段 5.2–5.4 实测结果
+
+`196e84b` 的独立 Release 在专用机 `1806aaaa` 覆盖安装。选图期间同一进程内重建 Activity 后恢复原商品和照片，返回栈依次还原详情、购物车、上一详情和商城。商城推荐项和详情滚动位置在会话内保留。取消选图、无脸替换及照片与实时往返均保留有效预览。结束试戴后确认预览文件已释放。
+
+既有目录、镜片、已加购商品和实时偏好在覆盖安装前后摘要相同。真机通过缓存离线冷启、无目录缓存首次联网、已有目录缺失纹理的补下载。目录操作期间用于验证隔离的照片缓存探针仍在。候选目录失败、并发刷新、旧恢复记录、两层图片加载失败和购物车数量上界由自动化回归覆盖。
+
+## 阶段 5.5 集成验收
+
+最终 Release 从 `75ae8b0` 干净 Prebuild 后构建，包名仍为 `io.github.dowdah.irisfit`、版本仍为 `1.0.0`，保留原调试签名。Expo 配置启用 R8，自适应图标由 PNG 前景和暖黑背景组成，备用 PNG 用于普通图标。资源在简体中文系统显示「美瞳馆」，英文和默认显示 `Iris Fit`。应用界面、TalkBack 文案和商品信息继续使用中文。
+
+20 项架构测试、11 项 Kotlin 测试、TypeScript 和差异空白检查通过。依赖测试覆盖导航和 UI、目录和购物车、原生验图和照片会话三条边界。专用机 Debug 复验 6 组相机绑定与推理初始化故障。两类重试分别重绑相机和重建推理。
+
+带 R8 的 `arm64-v8a` Release 随包附带 JavaScript bundle 和模型，包内检查确认调试样张与故障注入入口仅随 Debug 打包。APK 签名 v2 校验通过，归档与装机包 SHA-256 为 `0c7da0733563ad41736fb061aec6897b079d2eeea43e45f25802e231e3ba31da`。
+
+同一份 Release 在简体中文和英文系统下均通过桌面图标启动。阶段 4 APK 写入的目录、购物车、纹理与实时偏好在覆盖安装及离线冷启后可读。联网后补下载的纹理与原文件摘要一致，无目录缓存时可重新获得完整目录和镜片。四种实时组合均输出分析结果，原眼对比、前后台恢复和连续进出 12 轮通过。强制停止后保留流畅优先／CPU。权限撤回后出现授权提示，从系统设置恢复后，同一应用进程重新启用前摄。选图期间同进程 Activity 重建后恢复原商品和多层返回路径，普通浏览保留所选推荐卡与详情滚动位置，全图与 87%／13% 分隔比例在照片与实时往返、取消选图、无脸换图和前摄系统返回后均保持，结束试戴释放原生预览，购物车直接试戴与加购持久化（2 件、¥198.00）验证后恢复空购物车。
+
+阶段 4 Debug（`844b5d7`）与阶段 5 Debug 在同一台设备及固定画面下，每个组合各取三次暖机后的更新频率。下表为三次样本的中位数，并附阶段 5.5 Release 的短时单次样本。
+
+| 实时组合 | 阶段 4 Debug | 阶段 5 Debug | 阶段 5.5 Release 单次 |
+| --- | --- | --- | --- |
+| 贴合优先 · GPU | 26 Hz | 26 Hz | 26 Hz |
+| 贴合优先 · CPU | 25 Hz | 22 Hz | 27 Hz |
+| 流畅优先 · GPU | 21 Hz | 20 Hz | 20 Hz |
+| 流畅优先 · CPU | 15 Hz | 16 Hz | 19 Hz |
+
+首图使用同一台设备、同一张公开 PNG 和系统标准选图器，记录每次进程冷启后的原生出图耗时。阶段 4 Release 为 1588、1412、1439 ms，中位数 1439 ms。阶段 5.5 Release 为 865、941、1059 ms，中位数 941 ms。短时采样记录本次处理速率。长期性能和人脸跟踪精度需要单独测量。
+
+在专用机运行集成测试前，执行 `npm run typecheck`、`npm run test:architecture` 和 `./android/gradlew -p android :iris-fit:testDebugUnitTest`。同步检查 R8、图标和本地化资源应从干净 Prebuild 生成。
 
 参考 [Expo 本地 Android 构建](https://docs.expo.dev/guides/local-app-development/) · [自定义原生代码](https://docs.expo.dev/workflow/customizing/) · [MediaPipe Android 示例](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/face_landmarker/android)
