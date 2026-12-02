@@ -40,21 +40,11 @@ class IrisFitModule : Module() {
     }
 
     AsyncFunction("persistCatalogSnapshot") { json: String ->
-      val directory = checkNotNull(appContext.reactContext?.filesDir)
-      val target = File(directory, "irisfit-catalog.json")
-      synchronized(catalogWriteLock) {
-        val temporary = File(directory, "${target.name}.tmp")
-        try {
-          FileOutputStream(temporary).use { stream ->
-            stream.write(json.toByteArray(Charsets.UTF_8))
-            stream.fd.sync()
-          }
-          // Both paths are in filesDir. rename replaces the old snapshot atomically.
-          Os.rename(temporary.path, target.path)
-        } finally {
-          temporary.delete()
-        }
-      }
+      persistSnapshot("irisfit-catalog.json", json, catalogWriteLock)
+    }
+
+    AsyncFunction("persistLivePreferencesSnapshot") { json: String ->
+      persistSnapshot("irisfit-live-prefs.json", json, livePreferencesWriteLock)
     }
 
     AsyncFunction("verifyLensTexture") { fileUri: String, expectedSha256: String ->
@@ -89,9 +79,68 @@ class IrisFitModule : Module() {
       renderer?.close()
       renderer = null
     }
+
+    View(IrisFitLiveTryOnView::class) {
+      Events("onLiveStatusChange")
+
+      Prop("active") { view: IrisFitLiveTryOnView, active: Boolean? ->
+        view.liveActive = active ?: false
+      }
+
+      Prop("textureUri") { view: IrisFitLiveTryOnView, textureUri: String? ->
+        view.textureUri = textureUri
+      }
+
+      Prop("textureCacheKey") { view: IrisFitLiveTryOnView, textureCacheKey: String? ->
+        view.textureCacheKey = textureCacheKey
+      }
+
+      Prop("showLens") { view: IrisFitLiveTryOnView, showLens: Boolean? ->
+        view.showLens = showLens ?: true
+      }
+
+      Prop("debugStatsEnabled") { view: IrisFitLiveTryOnView, enabled: Boolean? ->
+        view.debugStatsEnabled = enabled ?: false
+      }
+
+      Prop("delegateMode") { view: IrisFitLiveTryOnView, mode: String? ->
+        view.delegateMode = mode ?: "auto"
+      }
+
+      Prop("renderMode") { view: IrisFitLiveTryOnView, mode: String? ->
+        view.renderMode = mode ?: "smooth"
+      }
+
+      OnViewDidUpdateProps { view: IrisFitLiveTryOnView ->
+        view.syncProps()
+      }
+
+      OnViewDestroys { view: IrisFitLiveTryOnView ->
+        view.release()
+      }
+    }
+  }
+
+  private fun persistSnapshot(fileName: String, json: String, writeLock: Any) {
+    val directory = checkNotNull(appContext.reactContext?.filesDir)
+    val target = File(directory, fileName)
+    synchronized(writeLock) {
+      val temporary = File(directory, "$fileName.tmp")
+      try {
+        FileOutputStream(temporary).use { stream ->
+          stream.write(json.toByteArray(Charsets.UTF_8))
+          stream.fd.sync()
+        }
+        // Both paths are in filesDir. rename replaces the old snapshot atomically.
+        Os.rename(temporary.path, target.path)
+      } finally {
+        temporary.delete()
+      }
+    }
   }
 
   private companion object {
     val catalogWriteLock = Any()
+    val livePreferencesWriteLock = Any()
   }
 }

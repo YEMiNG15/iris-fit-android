@@ -1,7 +1,32 @@
 import { NativeModule, requireNativeModule } from 'expo';
+import type { ViewProps } from 'react-native';
 
 // Coordinates in the EXIF-corrected image, before any UI scaling or cropping.
 export type EyeBounds = { left: number; top: number; right: number; bottom: number };
+
+export type LiveTrackingState = 'starting' | 'tracking' | 'blink' | 'no-face' | 'multi-face' | 'error';
+
+export type LiveTryOnStatusEvent = {
+  state: LiveTrackingState;
+  code?: string;
+  delegate?: 'gpu' | 'cpu';
+  inferenceMs?: number;
+  fps?: number;
+};
+
+export type LiveDelegateMode = 'auto' | 'gpu' | 'cpu';
+export type LiveRenderModeProp = 'smooth' | 'synced';
+
+export type IrisFitLiveViewProps = ViewProps & {
+  active: boolean;
+  textureUri?: string;
+  textureCacheKey?: string;
+  showLens: boolean;
+  debugStatsEnabled?: boolean;
+  delegateMode?: LiveDelegateMode;
+  renderMode?: LiveRenderModeProp;
+  onLiveStatusChange?: (event: { nativeEvent: LiveTryOnStatusEvent }) => void;
+};
 
 export type TryOnPhoto = {
   status: 'ok';
@@ -32,6 +57,7 @@ declare class IrisFitModule extends NativeModule<{ onPendingTryOnPhoto: () => vo
   pickTryOnPhoto?(): Promise<TryOnPhotoPickerResult>;
   getPendingTryOnPhoto?(): Promise<TryOnPhotoPickerResult | null>;
   persistCatalogSnapshot(json: string): Promise<void>;
+  persistLivePreferencesSnapshot(json: string): Promise<void>;
   verifyLensTexture(fileUri: string, expectedSha256: string): Promise<LensTextureVerifyResult>;
   renderTryOn(photoUri: string, textureUri: string, cacheKey: string): Promise<TryOnResult>;
   releaseTryOnResult(resultId: string): Promise<void>;
