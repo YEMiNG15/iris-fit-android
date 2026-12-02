@@ -81,7 +81,7 @@
 
 构建脱离 Metro 的独立 Release APK（`arm64-v8a`，沿用当前 `signingConfigs.debug`）并验证：
 
-1. 在干净原生工程上编译 Release APK：`EXPO_NO_TELEMETRY=1 npx expo prebuild --clean --platform android`，随后执行 `JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home EXPO_NO_TELEMETRY=1 ./android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`，产物位于 `android/app/build/outputs/apk/release/app-release.apk`。
+1. 确保终端已按上文导出指向 JDK 17 的 `JAVA_HOME`（并将 `"$JAVA_HOME/bin"` 加入 `PATH`），在干净原生工程上编译 Release APK：`EXPO_NO_TELEMETRY=1 npx expo prebuild --clean --platform android`，随后执行 `EXPO_NO_TELEMETRY=1 ./android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`，产物位于 `android/app/build/outputs/apk/release/app-release.apk`。
 2. 脱离开发机与 Metro 验证前先确认 `adb -s <device> reverse --list` 为空；安装 APK 前按需清理应用数据（`pm clear io.github.dowdah.irisfit`）以测无缓存冷启动与联网首次同步，随后关闭网络并开启飞行模式复测缓存离线冷启动、离线换款试戴与购物车持久化。
 
 ## 阶段 1 实测结果
@@ -173,7 +173,7 @@ TypeScript 检查、差异空白检查、Android JavaScript bundle 导出和 Imp
 
 ## 阶段 3 实测结果
 
-在分支 `feat/stage-3-release-proguard` 完成脱离 Metro 的 `arm64-v8a` 独立 Release APK 构建与全量真机验收（基线分支 `main` `12c8821` 已通过 `npm run typecheck`、`npx expo install --check` 与 `npx --yes expo-doctor` 20/20 校验）：
+阶段 3 在分支 `feat/stage-3-release-proguard` 完成脱离 Metro 的 `arm64-v8a` 独立 Release APK 构建与全量真机验收（基线分支 `main` `12c8821` 已通过 `npm run typecheck`、`npx expo install --check` 与 `npx --yes expo-doctor` 20/20 校验），已随 [PR #8](https://github.com/dowdah/iris-fit-android/pull/8) 合入 `main`（`c13133e`）：
 
 - **R8 消费者混淆修复**：初次开启 R8 构建在真机相册试戴时触发 `IrisFitTryOn: status=error totalMs=303 decodeMs=254 initMs=43`。定位原因为 `com.google.mediapipe:tasks-core:1.2.2` 与 `tasks-vision:1.2.2` 未打包内置 `proguard.txt`，R8 裁剪或混淆了 MediaPipe JNI 框架类与 Protobuf `GeneratedMessageLite` 反射成员，并将 Flogger `StackBasedCallerFinder.findLoggingClass` 内联进 `FluentLogger.forEnclosingClass()` 导致 `Graph.<clinit>()` 抛出 `IllegalStateException: no caller found on the stack`。在 `modules/iris-fit/android/consumer-rules.pro` 补充保留规则并在 `modules/iris-fit/android/build.gradle` 导出 `consumerProguardFiles 'consumer-rules.pro'` 后，`configuration.txt` 与 Release 运行时均验证通过。
 - **独立 APK 构建与静态核对**：`npx expo prebuild --clean --platform android` 配合 `:app:assembleRelease -PreactNativeArchitectures=arm64-v8a`（沿用 `signingConfigs.debug`）构建通过（耗时 `1m 6s`），产物 `android/app/build/outputs/apk/release/app-release.apk` 体积为 `56,767,343` 字节，SHA-256 为 `fb2e96bf15f1c42af5386c5a460dcdaef66ee7ba99cbf099e84372f0dcebf291`。包内 `assets/index.android.bundle` 为 `Hermes JavaScript bytecode, version 99`，`assets/irisfit/face_landmarker.task` SHA-256 为 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`，不包含 `assets/irisfit/fixtures/`，原生库仅含 `lib/arm64-v8a/`；`aapt2` 核对包名为 `io.github.dowdah.irisfit`，`minSdkVersion` 为 28、`targetSdkVersion` 为 36，未启用 `android:debuggable`、`android:usesCleartextTraffic` 与 `RECORD_AUDIO`。
@@ -182,6 +182,6 @@ TypeScript 检查、差异空白检查、Android JavaScript bundle 导出和 Imp
   - **独立包试戴与边界回归**：Release 包无调试 fixture 按钮；相册选入 `sample_face.png` 试戴成功（`status=ok totalMs=1207 decodeMs=259 initMs=98 detectMs=55 composeMs=793`），默认进入眼部特写；滑轨 `0%` / `100%` / `75%` 与全图切换保持比例；相册取消与相机权限拒绝均保留当前 `75%` 预览；`no_face.png` 返回 `status=no-face`（`totalMs=203 decodeMs=175 detectMs=26`），界面提示「未检测到人脸，请换一张单人照片。」（无调试错误码）并保留预览；`sample_face_exif_rot90.jpg` EXIF 旋转校正后正立出图（`totalMs=885`）；「结束试戴」清理 `cache/irisfit-try-on/`；加购 2 款持久化 `¥297.00`。
   - **飞行模式离线冷启动与二次重启**：开启飞行模式、关闭 Wi-Fi 与移动数据并 `am force-stop` 后冷启动耗时 `497 ms`，立即展示本地缓存目录、纹理与「离线缓存 · 点按重试」，离线触发重试后 `irisfit-catalog.json` SHA-256 保持 `824ae570477680df23e3739aeeb8b81127c0fdabe424663df3b200a61f7262a6` 不变；离线连续完成双款试戴（`写轮眼` `totalMs=1105`、`翡翠星眸 · 日抛` `totalMs=971`）；离线修改购物车至 4 件（`¥396.00`）并二次 `am force-stop` 冷启动（`548 ms`）后目录与购物车状态完整保留。
   - **断网异常恢复与 Activity 重建**：无缓存离线冷启动展示空态「暂未获取到云端商品目录」「重新连接云端」与「连接失败 · 点按重试」，恢复 Wi-Fi 重试后同步 `2026-12-01.5` 与 7 张镜片；离线删除单张纹理后试戴页提示「重试下载试戴效果」，重连网络重试补齐 7 张纹理并试戴成功（`totalMs=1121`）；在「商城 → 翡翠星眸详情 → 购物车 → 写轮眼详情 → 照片试戴」打开选图器期间离线切换应用语言触发 `wm_on_destroy_called` / `wm_on_create_called`，选图返回后离线恢复试戴出图（`totalMs=830`）并逐级返回至商城。
-- **用户侧自测**：交付 `iris-fit-android-1.0.0-arm64-release.apk` 后，用户反馈 APK 自测通过。
+- **用户侧自测**：将 `android/app/build/outputs/apk/release/app-release.apk` 按同源副本重命名交付为 `iris-fit-android-1.0.0-arm64-release.apk`（同为 `56,767,343` 字节，SHA-256 `fb2e96bf15f1c42af5386c5a460dcdaef66ee7ba99cbf099e84372f0dcebf291`）后，用户反馈 APK 自测通过。
 
 参考：[Expo 本地 Android 构建](https://docs.expo.dev/guides/local-app-development/) · [自定义原生代码](https://docs.expo.dev/workflow/customizing/) · [MediaPipe Android 示例](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/face_landmarker/android)
