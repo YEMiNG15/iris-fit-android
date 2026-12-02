@@ -10,7 +10,14 @@ import {
   type ReactNode,
 } from 'react';
 
+import { normalizeProfileName, type CheckoutQuote, type SimulatedOrder } from '../orders/orderLogic';
 import type { Product } from '../types/catalog';
+import {
+  EMPTY_COMMERCE_SNAPSHOT,
+  prepareSimulatedCheckout,
+  type CommerceSnapshot,
+  type SubmitSimulatedOrderResult,
+} from './cartCommerce';
 import {
   type CartItemRecord,
   type CartSummary,
@@ -20,20 +27,26 @@ import {
   summarizeCart,
   tryAddCartItem,
 } from './cartLogic';
-import { createCartPersistenceQueue, loadPersistedCart } from './cartStorage';
+import { createCartStorage } from './cartStorage';
 
-type CartContextValue = {
-  items: readonly CartItemRecord[];
+export type CartAddResult = 'added' | 'limit' | 'unavailable' | 'loading';
+export type CommerceStatus = 'loading' | 'ready' | 'error';
+
+type CartContextValue = CommerceSnapshot & {
   summary: CartSummary;
   hydrated: boolean;
+  commerceStatus: CommerceStatus;
+  commerceSaving: boolean;
+  isCommerceSaving: () => boolean;
   addItem: (productId: string) => CartAddResult;
   incrementItem: (productId: string) => CartAddResult;
   decrementItem: (productId: string) => void;
   removeItem: (productId: string) => void;
   clearCart: () => void;
+  retryCommerceStorage: () => void;
+  saveProfileName: (name: string) => Promise<boolean>;
+  submitSimulatedOrder: (quote: CheckoutQuote) => Promise<SubmitSimulatedOrderResult>;
 };
-
-export type CartAddResult = 'added' | 'limit' | 'unavailable' | 'loading';
 
 const CartContext = createContext<CartContextValue | null>(null);
 
@@ -42,75 +55,75 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
   productsById: Readonly<Record<string, Product>>;
   catalogHydrated: boolean;
 }) {
-  const [items, setItems] = useState<CartItemRecord[]>([]);
-  const [storageHydrated, setStorageHydrated] = useState(false);
-
+  const [snapshot, setSnapshot] = useState(EMPTY_COMMERCE_SNAPSHOT);
+  const [commerceStatus, setCommerceStatus] = useState<CommerceStatus>('loading');
+  const [commerceSaving, setCommerceSaving] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const snapshotRef = useRef(snapshot);
+  const commerceStatusRef = useRef<CommerceStatus>('loading');
   const productsByIdRef = useRef(productsById);
-  productsByIdRef.current = productsById;
   const catalogHydratedRef = useRef(catalogHydrated);
+  const committingRef = useRef(false);
+  const storage = useMemo(() => createCartStorage(), []);
+  const isCommerceSaving = useCallback(() => committingRef.current, []);
+
+  productsByIdRef.current = productsById;
   catalogHydratedRef.current = catalogHydrated;
 
-  const itemsRef = useRef<CartItemRecord[]>([]);
-  const storageHydratedRef = useRef(false);
-  const earlyOpsRef = useRef<Array<(prev: readonly CartItemRecord[]) => CartItemRecord[]>>([]);
-  const persistenceQueue = useMemo(() => createCartPersistenceQueue(), []);
+  const publish = useCallback((next: CommerceSnapshot) => {
+    snapshotRef.current = next;
+    setSnapshot(next);
+  }, []);
+
+  const updateStatus = useCallback((status: CommerceStatus) => {
+    commerceStatusRef.current = status;
+    setCommerceStatus(status);
+  }, []);
 
   useEffect(() => {
     let active = true;
-
-    void loadPersistedCart().then((persisted) => {
+    void storage.load().then((persisted) => {
       if (!active) return;
-      let merged = persisted;
-      const pendingOps = earlyOpsRef.current;
-      for (const op of pendingOps) {
-        merged = op(merged);
-      }
-      earlyOpsRef.current = [];
-      itemsRef.current = merged;
-      storageHydratedRef.current = true;
-      setItems(merged);
-      setStorageHydrated(true);
-
-      if (pendingOps.length > 0) {
-        persistenceQueue.enqueue(merged);
-      }
+      publish(persisted);
+      updateStatus('ready');
+    }).catch(() => {
+      if (active) updateStatus('error');
     });
+    return () => { active = false; };
+  }, [loadAttempt, publish, storage, updateStatus]);
 
-    return () => {
-      active = false;
-    };
-  }, [persistenceQueue]);
+  const retryCommerceStorage = useCallback(() => {
+    if (commerceStatusRef.current !== 'error') return;
+    updateStatus('loading');
+    setLoadAttempt(attempt => attempt + 1);
+  }, [updateStatus]);
 
   const applyMutation = useCallback(
     (
       op: (prev: readonly CartItemRecord[]) => CartItemRecord[],
       hapticStyle: ImpactFeedbackStyle = ImpactFeedbackStyle.Light,
     ) => {
-      const current = itemsRef.current;
-      const next = op(current);
-      if (next.length === current.length && next.every((item, index) => item === current[index])) return;
-      itemsRef.current = next;
-      setItems(next);
+      if (commerceStatusRef.current !== 'ready' || committingRef.current) return;
+      const current = snapshotRef.current;
+      const items = op(current.items);
+      if (items.length === current.items.length
+        && items.every((item, index) => item === current.items[index])) return;
+      const next = { ...current, items };
+      publish(next);
+      storage.enqueueCartUpdate(next);
       void impactAsync(hapticStyle).catch(() => {});
-
-      if (storageHydratedRef.current) {
-        persistenceQueue.enqueue(next);
-      } else {
-        earlyOpsRef.current.push(op);
-      }
     },
-    [persistenceQueue],
+    [publish, storage],
   );
 
-  const addQuantity = useCallback(
-    (productId: string, hapticStyle: ImpactFeedbackStyle): CartAddResult => {
-      if (!storageHydratedRef.current || !catalogHydratedRef.current) return 'loading';
-      const result = tryAddCartItem(itemsRef.current, productId, productsByIdRef.current);
-      if (result.status === 'added') applyMutation(() => result.items, hapticStyle);
-      return result.status;
-    },
-    [applyMutation],
-  );
+  const addQuantity = useCallback((productId: string, hapticStyle: ImpactFeedbackStyle): CartAddResult => {
+    if (commerceStatusRef.current !== 'ready' || !catalogHydratedRef.current || committingRef.current) {
+      return 'loading';
+    }
+    const result = tryAddCartItem(snapshotRef.current.items, productId, productsByIdRef.current);
+    if (result.status === 'added') applyMutation(() => result.items, hapticStyle);
+    return result.status;
+  }, [applyMutation]);
 
   const addItem = useCallback(
     (productId: string) => addQuantity(productId, ImpactFeedbackStyle.Medium),
@@ -122,44 +135,79 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
     [addQuantity],
   );
 
-  const decrementItem = useCallback(
-    (productId: string) => {
-      applyMutation((prev) => {
-        const current = prev.find((item) => item.productId === productId);
-        if (!current) return [...prev];
-        return setCartItemQuantity(prev, productId, current.quantity - 1, productsByIdRef.current);
-      });
-    },
-    [applyMutation],
-  );
+  const decrementItem = useCallback((productId: string) => {
+    applyMutation((prev) => {
+      const current = prev.find((item) => item.productId === productId);
+      if (!current) return [...prev];
+      return setCartItemQuantity(prev, productId, current.quantity - 1, productsByIdRef.current);
+    });
+  }, [applyMutation]);
 
-  const removeItem = useCallback(
-    (productId: string) => {
-      applyMutation((prev) => removeCartItem(prev, productId));
-    },
-    [applyMutation],
-  );
+  const removeItem = useCallback((productId: string) => {
+    applyMutation((prev) => removeCartItem(prev, productId));
+  }, [applyMutation]);
 
   const clearCart = useCallback(() => {
     applyMutation(() => clearCartItems());
   }, [applyMutation]);
 
-  const summary = useMemo(() => summarizeCart(items, productsById), [items, productsById]);
-  const hydrated = storageHydrated && catalogHydrated;
+  // The same lock covers all changes until both the cart and order are on disk.
+  const commit = useCallback(async (next: CommerceSnapshot): Promise<boolean> => {
+    committingRef.current = true;
+    setCommerceSaving(true);
+    try {
+      await storage.commit(next);
+      publish(next);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      committingRef.current = false;
+      setCommerceSaving(false);
+    }
+  }, [publish, storage]);
 
-  const value = useMemo<CartContextValue>(
-    () => ({
-      items,
-      summary,
-      hydrated,
-      addItem,
-      incrementItem,
-      decrementItem,
-      removeItem,
-      clearCart,
-    }),
-    [items, summary, hydrated, addItem, incrementItem, decrementItem, removeItem, clearCart],
-  );
+  const saveProfileName = useCallback(async (name: string): Promise<boolean> => {
+    const profileName = normalizeProfileName(name);
+    if (profileName === null || commerceStatusRef.current !== 'ready' || committingRef.current) return false;
+    const current = snapshotRef.current;
+    if (profileName === current.profileName) return true;
+    return commit({ ...current, profileName });
+  }, [commit]);
+
+  const submitSimulatedOrder = useCallback(async (quote: CheckoutQuote): Promise<SubmitSimulatedOrderResult> => {
+    if (committingRef.current) return { status: 'busy' };
+    if (commerceStatusRef.current !== 'ready' || !catalogHydratedRef.current) return { status: 'unavailable' };
+    const current = snapshotRef.current;
+    const latestSummary = summarizeCart(current.items, productsByIdRef.current);
+    const prepared = prepareSimulatedCheckout(current, latestSummary, quote, Date.now());
+    if (prepared.status !== 'prepared') return prepared;
+    const saved = await commit(prepared.snapshot);
+    return saved ? { status: 'placed', order: prepared.order } : { status: 'save-failed' };
+  }, [commit]);
+
+  const summary = useMemo(() => summarizeCart(snapshot.items, productsById), [snapshot.items, productsById]);
+  const hydrated = commerceStatus === 'ready' && catalogHydrated;
+
+  const value = useMemo<CartContextValue>(() => ({
+    ...snapshot,
+    summary,
+    hydrated,
+    commerceStatus,
+    commerceSaving,
+    isCommerceSaving,
+    addItem,
+    incrementItem,
+    decrementItem,
+    removeItem,
+    clearCart,
+    retryCommerceStorage,
+    saveProfileName,
+    submitSimulatedOrder,
+  }), [
+    snapshot, summary, hydrated, commerceStatus, commerceSaving, isCommerceSaving, addItem, incrementItem,
+    decrementItem, removeItem, clearCart, retryCommerceStorage, saveProfileName, submitSimulatedOrder,
+  ]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

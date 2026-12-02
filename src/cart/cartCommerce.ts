@@ -1,0 +1,105 @@
+import { MAX_ITEM_QUANTITY } from '../commerceRules';
+import {
+  createCheckoutQuote,
+  equalCheckoutQuotes,
+  isSimulatedOrder,
+  normalizeProfileName,
+  type CheckoutQuote,
+  type SimulatedOrder,
+} from '../orders/orderLogic';
+import type { CartItemRecord, CartSummary } from './cartLogic';
+
+export type CommerceSnapshot = {
+  readonly items: readonly CartItemRecord[];
+  readonly profileName: string;
+  readonly orders: readonly SimulatedOrder[];
+};
+
+export type PersistedCommerceSnapshot = CommerceSnapshot & {
+  readonly version: 1;
+  readonly revision: number;
+};
+
+export const EMPTY_COMMERCE_SNAPSHOT: CommerceSnapshot = {
+  items: [],
+  profileName: '',
+  orders: [],
+};
+
+export type CheckoutRejected =
+  | { status: 'changed'; quote: CheckoutQuote; excludedCount: number }
+  | { status: 'empty' };
+
+export type SubmitSimulatedOrderResult =
+  | { status: 'placed'; order: SimulatedOrder }
+  | CheckoutRejected
+  | { status: 'busy' | 'unavailable' | 'save-failed' };
+
+export function prepareSimulatedCheckout(
+  snapshot: CommerceSnapshot,
+  summary: CartSummary,
+  reviewedQuote: CheckoutQuote,
+  createdAt: number,
+): CheckoutRejected | { status: 'prepared'; snapshot: CommerceSnapshot; order: SimulatedOrder } {
+  if (summary.lines.length === 0) return { status: 'empty' };
+  const quote = createCheckoutQuote(summary);
+  if (!equalCheckoutQuotes(reviewedQuote, quote)) {
+    return { status: 'changed', quote, excludedCount: summary.unavailableItems.length };
+  }
+
+  const order: SimulatedOrder = {
+    ...quote,
+    id: `IRIS-${createdAt.toString(36).toUpperCase()}-${(snapshot.orders.length + 1).toString(36).toUpperCase()}`,
+    createdAt,
+    profileName: snapshot.profileName,
+  };
+  const orderedQuantities = new Map(order.lines.map(line => [line.productId, line.quantity]));
+  const items = snapshot.items.flatMap(item => {
+    const quantity = orderedQuantities.get(item.productId);
+    if (quantity === undefined) return [item];
+    if (item.quantity <= quantity) return [];
+    return [{ productId: item.productId, quantity: item.quantity - quantity }];
+  });
+  return {
+    status: 'prepared',
+    order,
+    snapshot: { ...snapshot, items, orders: [order, ...snapshot.orders] },
+  };
+}
+
+function isCartItem(value: unknown): value is CartItemRecord {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Partial<CartItemRecord>;
+  return typeof item.productId === 'string' && item.productId.length > 0
+    && typeof item.quantity === 'number' && Number.isInteger(item.quantity)
+    && item.quantity >= 1 && item.quantity <= MAX_ITEM_QUANTITY;
+}
+
+export function parseCommerceSnapshot(raw: string): PersistedCommerceSnapshot | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const record = parsed as Record<string, unknown>;
+    if (record.version !== 1 || typeof record.revision !== 'number'
+      || !Number.isSafeInteger(record.revision) || record.revision < 1
+      || typeof record.profileName !== 'string'
+      || normalizeProfileName(record.profileName) !== record.profileName
+      || !Array.isArray(record.items) || !record.items.every(isCartItem)
+      || !Array.isArray(record.orders) || !record.orders.every(isSimulatedOrder)) {
+      return null;
+    }
+    if (new Set(record.items.map(item => item.productId)).size !== record.items.length
+      || new Set(record.orders.map(order => order.id)).size !== record.orders.length) {
+      return null;
+    }
+    return {
+      version: 1,
+      revision: record.revision,
+      items: record.items,
+      profileName: record.profileName,
+      orders: record.orders,
+    };
+  } catch {
+    return null;
+  }
+}
