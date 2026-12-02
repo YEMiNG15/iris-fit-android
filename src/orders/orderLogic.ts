@@ -1,5 +1,6 @@
-import type { CartSummary } from '../cart/cartLogic';
+import { cartItemKey, isCartVariantId, type CartSummary } from '../cart/cartLogic';
 import { MAX_CART_TOTAL_CENTS, MAX_ITEM_QUANTITY } from '../commerceRules';
+import type { ProductVariant } from '../types/catalog';
 
 export const MAX_PROFILE_NAME_LENGTH = 24;
 export const MAX_DELIVERY_RECIPIENT_LENGTH = 30;
@@ -17,6 +18,8 @@ export type DeliveryAddressInput = Omit<DeliveryAddress, 'id'> & { readonly id?:
 export type OrderLine = {
   readonly productId: string;
   readonly productName: string;
+  readonly variantId?: string;
+  readonly variantLabel?: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
   readonly subtotalCents: number;
@@ -36,14 +39,21 @@ export type SimulatedOrder = CheckoutQuote & {
   readonly cancelledAt?: number;
 };
 
+function describeVariant(variant: ProductVariant, productPackSpec: string): string {
+  const { label } = variant;
+  const packSpec = variant.packSpec ?? productPackSpec;
+  return packSpec && label !== packSpec ? `${label} · ${packSpec}` : label;
+}
+
 export function createCheckoutQuote(summary: CartSummary): CheckoutQuote {
   return {
-    lines: summary.lines.map(({ product, quantity, subtotalCents }) => ({
+    lines: summary.lines.map(({ product, variant, quantity, unitPriceCents, subtotalCents }) => ({
       productId: product.id,
       productName: product.name,
       quantity,
-      unitPriceCents: product.priceCents,
+      unitPriceCents,
       subtotalCents,
+      ...(variant ? { variantId: variant.id, variantLabel: describeVariant(variant, product.packSpec) } : {}),
     })),
     totalQuantity: summary.totalQuantity,
     totalCents: summary.totalCents,
@@ -58,6 +68,8 @@ export function equalCheckoutQuotes(left: CheckoutQuote, right: CheckoutQuote): 
       const other = right.lines[index];
       return line.productId === other.productId
         && line.productName === other.productName
+        && line.variantId === other.variantId
+        && line.variantLabel === other.variantLabel
         && line.quantity === other.quantity
         && line.unitPriceCents === other.unitPriceCents
         && line.subtotalCents === other.subtotalCents;
@@ -135,6 +147,9 @@ function isOrderLine(value: unknown): value is OrderLine {
   if (!isRecord(value)) return false;
   return typeof value.productId === 'string' && value.productId.length > 0
     && typeof value.productName === 'string' && value.productName.length > 0
+    && (value.variantId === undefined
+      ? value.variantLabel === undefined
+      : isCartVariantId(value.variantId) && typeof value.variantLabel === 'string' && value.variantLabel.trim().length > 0)
     && typeof value.quantity === 'number' && Number.isInteger(value.quantity)
     && value.quantity >= 1 && value.quantity <= MAX_ITEM_QUANTITY
     && typeof value.unitPriceCents === 'number' && Number.isSafeInteger(value.unitPriceCents)
@@ -155,10 +170,11 @@ export function isSimulatedOrder(value: unknown): value is SimulatedOrder {
 
   let quantity = 0;
   let cents = 0;
-  const productIds = new Set<string>();
+  const lineKeys = new Set<string>();
   for (const line of value.lines) {
-    if (productIds.has(line.productId)) return false;
-    productIds.add(line.productId);
+    const key = cartItemKey(line.productId, line.variantId);
+    if (lineKeys.has(key)) return false;
+    lineKeys.add(key);
     quantity += line.quantity;
     cents += line.subtotalCents;
   }

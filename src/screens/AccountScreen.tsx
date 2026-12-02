@@ -10,10 +10,12 @@ import { COLORS, LAYOUT } from '../theme/tokens';
 type AccountScreenProps = {
   profileName: string;
   orderCount: number;
+  favoriteCount: number;
   storageStatus: 'loading' | 'ready' | 'error';
   onRetry: () => void;
   onSaveProfileName: (name: string) => Promise<boolean>;
   onOpenOrders: () => void;
+  onOpenFavorites: () => void;
   user: { id: string; username: string } | null;
   accountStatus: 'loading' | 'guest' | 'signed-in';
   accountBusy: boolean;
@@ -27,7 +29,7 @@ type AccountScreenProps = {
 };
 
 export default function AccountScreen({
-  profileName, orderCount, storageStatus, onRetry, onSaveProfileName, onOpenOrders,
+  profileName, orderCount, favoriteCount, storageStatus, onRetry, onSaveProfileName, onOpenOrders, onOpenFavorites,
   user, accountStatus, accountBusy, restorePending, onRetrySession, onOpenAuth,
   onSignOut, addressCount, onOpenAddresses, active,
 }: AccountScreenProps) {
@@ -216,6 +218,11 @@ export default function AccountScreen({
               <>
                 <View style={orderStyles.panel}>
                   <AccountRow
+                    title="我的收藏" detail={favoriteCount > 0 ? `${favoriteCount} 款已收藏` : '找回喜欢的款式，再次试戴'}
+                    disabled={accountDisabled} onPress={onOpenFavorites}
+                  />
+                  <View style={styles.menuDivider} />
+                  <AccountRow
                     title="我的订单" detail={orderCount > 0 ? `${orderCount} 笔模拟订单` : '暂无订单'}
                     disabled={accountDisabled} onPress={onOpenOrders}
                   />
@@ -226,7 +233,7 @@ export default function AccountScreen({
                   />
                 </View>
                 <Text style={orderStyles.supporting}>
-                  {user ? '昵称、地址与订单保存在本机，并与当前账号关联。' : '访客的昵称、地址和订单保存在本机。'}
+                  {user ? '昵称、收藏、地址和订单保存在本机，并与当前账号关联。' : '访客的昵称、收藏、地址和订单保存在本机。'}
                 </Text>
               </>
             )}

@@ -12,7 +12,7 @@ import {
   type SimulatedOrder,
 } from '../orders/orderLogic';
 import type { Product } from '../types/catalog';
-import { addCartItem, getCartQuantity, type CartItemRecord, type CartSummary } from './cartLogic';
+import { addCartItem, cartItemKey, getCartQuantity, isCartVariantId, type CartItemRecord, type CartSummary } from './cartLogic';
 
 export type CommerceSnapshot = {
   readonly items: readonly CartItemRecord[];
@@ -20,10 +20,11 @@ export type CommerceSnapshot = {
   readonly orders: readonly SimulatedOrder[];
   readonly addresses: readonly DeliveryAddress[];
   readonly defaultAddressId: string | null;
+  readonly favoriteProductIds: readonly string[];
 };
 
 export type PersistedCommerceSnapshot = CommerceSnapshot & {
-  readonly version: 1 | 2;
+  readonly version: 1 | 2 | 3;
   readonly revision: number;
 };
 
@@ -33,6 +34,7 @@ export const EMPTY_COMMERCE_SNAPSHOT: CommerceSnapshot = {
   orders: [],
   addresses: [],
   defaultAddressId: null,
+  favoriteProductIds: [],
 };
 
 export type CheckoutRejected =
@@ -50,6 +52,18 @@ export type ReorderSimulatedOrderResult =
   | ({ status: 'added' } & ReorderQuantities)
   | { status: 'empty'; skippedQuantity: number }
   | { status: 'busy' | 'unavailable' | 'save-failed' };
+
+export function toggleFavoriteProduct(
+  snapshot: CommerceSnapshot,
+  productId: string,
+  products: Readonly<Record<string, Product>>,
+): CommerceSnapshot | null {
+  if (snapshot.favoriteProductIds.includes(productId)) {
+    return { ...snapshot, favoriteProductIds: snapshot.favoriteProductIds.filter(id => id !== productId) };
+  }
+  if (!Object.prototype.hasOwnProperty.call(products, productId)) return null;
+  return { ...snapshot, favoriteProductIds: [...snapshot.favoriteProductIds, productId] };
+}
 
 export function prepareAddressSave(snapshot: CommerceSnapshot, input: DeliveryAddressInput, now: number):
   { snapshot: CommerceSnapshot; address: DeliveryAddress } | null {
@@ -119,12 +133,12 @@ export function prepareSimulatedCheckout(
     profileName: snapshot.profileName || normalizeProfileName(accountName) || '',
     deliveryAddress: { ...address },
   };
-  const orderedQuantities = new Map(order.lines.map(line => [line.productId, line.quantity]));
+  const orderedQuantities = new Map(order.lines.map(line => [cartItemKey(line.productId, line.variantId), line.quantity]));
   const items = snapshot.items.flatMap(item => {
-    const quantity = orderedQuantities.get(item.productId);
+    const quantity = orderedQuantities.get(cartItemKey(item.productId, item.variantId));
     if (quantity === undefined) return [item];
     if (item.quantity <= quantity) return [];
-    return [{ productId: item.productId, quantity: item.quantity - quantity }];
+    return [{ ...item, quantity: item.quantity - quantity }];
   });
   return {
     status: 'prepared',
@@ -152,10 +166,10 @@ export function prepareSimulatedReorder(
 
   let items = snapshot.items;
   let addedQuantity = 0;
-  for (const { productId, quantity } of order.lines) {
-    const currentQuantity = getCartQuantity(items, productId);
-    const nextItems = addCartItem(items, productId, products, quantity);
-    const added = getCartQuantity(nextItems, productId) - currentQuantity;
+  for (const { productId, variantId, quantity } of order.lines) {
+    const currentQuantity = getCartQuantity(items, productId, variantId);
+    const nextItems = addCartItem(items, productId, products, quantity, variantId);
+    const added = getCartQuantity(nextItems, productId, variantId) - currentQuantity;
     if (added === 0) continue;
     items = nextItems;
     addedQuantity += added;
@@ -170,6 +184,7 @@ function isCartItem(value: unknown): value is CartItemRecord {
   if (typeof value !== 'object' || value === null) return false;
   const item = value as Partial<CartItemRecord>;
   return typeof item.productId === 'string' && item.productId.length > 0
+    && (item.variantId === undefined || isCartVariantId(item.variantId))
     && typeof item.quantity === 'number' && Number.isInteger(item.quantity)
     && item.quantity >= 1 && item.quantity <= MAX_ITEM_QUANTITY;
 }
@@ -179,7 +194,7 @@ export function parseCommerceSnapshot(raw: string): PersistedCommerceSnapshot | 
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return null;
     const record = parsed as Record<string, unknown>;
-    if ((record.version !== 1 && record.version !== 2) || typeof record.revision !== 'number'
+    if ((record.version !== 1 && record.version !== 2 && record.version !== 3) || typeof record.revision !== 'number'
       || !Number.isSafeInteger(record.revision) || record.revision < 1
       || typeof record.profileName !== 'string'
       || normalizeProfileName(record.profileName) !== record.profileName
@@ -187,7 +202,7 @@ export function parseCommerceSnapshot(raw: string): PersistedCommerceSnapshot | 
       || !Array.isArray(record.orders) || !record.orders.every(isSimulatedOrder)) {
       return null;
     }
-    if (new Set(record.items.map(item => item.productId)).size !== record.items.length
+    if (new Set(record.items.map(item => cartItemKey(item.productId, item.variantId))).size !== record.items.length
       || new Set(record.orders.map(order => order.id)).size !== record.orders.length) {
       return null;
     }
@@ -199,6 +214,12 @@ export function parseCommerceSnapshot(raw: string): PersistedCommerceSnapshot | 
         : typeof defaultAddressId !== 'string' || !addresses.some(address => address.id === defaultAddressId))) {
       return null;
     }
+    const favoriteProductIds = record.version === 3 ? record.favoriteProductIds : [];
+    if (!Array.isArray(favoriteProductIds)
+      || !favoriteProductIds.every((id): id is string => typeof id === 'string' && id.trim() === id && id.length > 0)
+      || new Set(favoriteProductIds).size !== favoriteProductIds.length) {
+      return null;
+    }
     return {
       version: record.version,
       revision: record.revision,
@@ -207,6 +228,7 @@ export function parseCommerceSnapshot(raw: string): PersistedCommerceSnapshot | 
       orders: record.orders,
       addresses,
       defaultAddressId: typeof defaultAddressId === 'string' ? defaultAddressId : null,
+      favoriteProductIds,
     };
   } catch {
     return null;

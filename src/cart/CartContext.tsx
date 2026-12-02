@@ -20,6 +20,7 @@ import {
   prepareSimulatedCheckout,
   prepareSimulatedReorder,
   removeDeliveryAddress,
+  toggleFavoriteProduct,
   type CommerceSnapshot,
   type ReorderSimulatedOrderResult,
   type SubmitSimulatedOrderResult,
@@ -28,6 +29,7 @@ import {
   type CartItemRecord,
   type CartSummary,
   clearCartItems,
+  getCartQuantity,
   removeCartItem,
   setCartItemQuantity,
   summarizeCart,
@@ -44,13 +46,14 @@ type CartContextValue = CommerceSnapshot & {
   commerceStatus: CommerceStatus;
   commerceSaving: boolean;
   isCommerceSaving: () => boolean;
-  addItem: (productId: string) => CartAddResult;
-  incrementItem: (productId: string) => CartAddResult;
-  decrementItem: (productId: string) => void;
-  removeItem: (productId: string) => void;
+  addItem: (productId: string, variantId?: string) => CartAddResult;
+  incrementItem: (productId: string, variantId?: string) => CartAddResult;
+  decrementItem: (productId: string, variantId?: string) => void;
+  removeItem: (productId: string, variantId?: string) => void;
   clearCart: () => void;
   retryCommerceStorage: () => void;
   saveProfileName: (name: string) => Promise<boolean>;
+  toggleFavorite: (productId: string) => Promise<boolean>;
   saveAddress: (input: DeliveryAddressInput) => Promise<DeliveryAddress | null>;
   removeAddress: (id: string) => Promise<boolean>;
   setDefaultAddress: (id: string) => Promise<boolean>;
@@ -129,35 +132,42 @@ export function CartProvider({ children, productsById, catalogHydrated, accountI
     [publish, storage],
   );
 
-  const addQuantity = useCallback((productId: string, hapticStyle: ImpactFeedbackStyle): CartAddResult => {
+  const addQuantity = useCallback((
+    productId: string,
+    variantId: string | undefined,
+    hapticStyle: ImpactFeedbackStyle,
+    allowExistingBase: boolean,
+  ): CartAddResult => {
     if (commerceStatusRef.current !== 'ready' || !catalogHydratedRef.current || committingRef.current) {
       return 'loading';
     }
-    const result = tryAddCartItem(snapshotRef.current.items, productId, productsByIdRef.current);
+    const result = tryAddCartItem(
+      snapshotRef.current.items, productId, productsByIdRef.current, variantId, allowExistingBase,
+    );
     if (result.status === 'added') applyMutation(() => result.items, hapticStyle);
     return result.status;
   }, [applyMutation]);
 
   const addItem = useCallback(
-    (productId: string) => addQuantity(productId, ImpactFeedbackStyle.Medium),
+    (productId: string, variantId?: string) => addQuantity(productId, variantId, ImpactFeedbackStyle.Medium, false),
     [addQuantity],
   );
 
   const incrementItem = useCallback(
-    (productId: string) => addQuantity(productId, ImpactFeedbackStyle.Light),
+    (productId: string, variantId?: string) => addQuantity(productId, variantId, ImpactFeedbackStyle.Light, true),
     [addQuantity],
   );
 
-  const decrementItem = useCallback((productId: string) => {
+  const decrementItem = useCallback((productId: string, variantId?: string) => {
     applyMutation((prev) => {
-      const current = prev.find((item) => item.productId === productId);
-      if (!current) return [...prev];
-      return setCartItemQuantity(prev, productId, current.quantity - 1, productsByIdRef.current);
+      const quantity = getCartQuantity(prev, productId, variantId);
+      if (quantity === 0) return [...prev];
+      return setCartItemQuantity(prev, productId, quantity - 1, productsByIdRef.current, variantId);
     });
   }, [applyMutation]);
 
-  const removeItem = useCallback((productId: string) => {
-    applyMutation((prev) => removeCartItem(prev, productId));
+  const removeItem = useCallback((productId: string, variantId?: string) => {
+    applyMutation((prev) => removeCartItem(prev, productId, variantId));
   }, [applyMutation]);
 
   const clearCart = useCallback(() => {
@@ -181,6 +191,13 @@ export function CartProvider({ children, productsById, catalogHydrated, accountI
   }, [publish, storage]);
 
   const canCommit = useCallback(() => commerceStatusRef.current === 'ready' && !committingRef.current, []);
+
+  const toggleFavorite = useCallback(async (productId: string): Promise<boolean> => {
+    if (!canCommit()) return false;
+    const products = catalogHydratedRef.current ? productsByIdRef.current : {};
+    const next = toggleFavoriteProduct(snapshotRef.current, productId, products);
+    return next !== null && await commit(next);
+  }, [canCommit, commit]);
 
   const saveProfileName = useCallback(async (name: string): Promise<boolean> => {
     const profileName = normalizeNewProfileName(name);
@@ -260,6 +277,7 @@ export function CartProvider({ children, productsById, catalogHydrated, accountI
     clearCart,
     retryCommerceStorage,
     saveProfileName,
+    toggleFavorite,
     saveAddress,
     removeAddress,
     setDefaultAddress,
@@ -268,7 +286,7 @@ export function CartProvider({ children, productsById, catalogHydrated, accountI
     submitSimulatedOrder,
   }), [
     snapshot, summary, hydrated, commerceStatus, commerceSaving, isCommerceSaving, addItem, incrementItem,
-    decrementItem, removeItem, clearCart, retryCommerceStorage, saveProfileName, saveAddress, removeAddress,
+    decrementItem, removeItem, clearCart, retryCommerceStorage, saveProfileName, toggleFavorite, saveAddress, removeAddress,
     setDefaultAddress, cancelSimulatedOrder, reorderSimulatedOrder, submitSimulatedOrder,
   ]);
 

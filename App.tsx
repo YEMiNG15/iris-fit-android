@@ -34,6 +34,7 @@ import AddressBookScreen from './src/screens/AddressBookScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import CartScreen from './src/screens/CartScreen';
 import CheckoutScreen from './src/screens/CheckoutScreen';
+import FavoritesScreen from './src/screens/FavoritesScreen';
 import OrderDetailScreen from './src/screens/OrderDetailScreen';
 import OrderHistoryScreen from './src/screens/OrderHistoryScreen';
 import ProductDetailScreen from './src/screens/ProductDetailScreen';
@@ -46,6 +47,7 @@ import {
 } from './src/theme/motion';
 import { COLORS, SPRINGS } from './src/theme/tokens';
 import { resolveInitialTryOnMode } from './src/tryOnMode';
+import { getComparisonProductIds } from './src/tryOn/photoComparison';
 import { usePhotoRecovery } from './src/tryOn/usePhotoRecovery';
 import { useTryOnSettings } from './src/tryOn/useTryOnSettings';
 import type { Product } from './src/types/catalog';
@@ -68,6 +70,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     summary, hydrated, addItem, profileName, orders, commerceStatus, commerceSaving, isCommerceSaving,
     retryCommerceStorage, saveProfileName, addresses, defaultAddressId, saveAddress, removeAddress,
     setDefaultAddress, submitSimulatedOrder, cancelSimulatedOrder, reorderSimulatedOrder,
+    favoriteProductIds, toggleFavorite,
   } = useCart();
   const [navigation, setNavigation] = useState(() => startNavigation(initialTab));
   const { lastMode, setLastMode, livePreferences, updateRenderMode, updateDelegate } = useTryOnSettings();
@@ -143,6 +146,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   }, [screen, screenKey, clearToast, isCommerceSaving, accountBusy]);
 
   function openProductDetail(origin: number | AppTab, productId: string) {
+    if (isCommerceSaving()) return;
     markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
@@ -150,11 +154,17 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     })));
   }
 
-  function enterTryOn(origin: number | AppTab, selectedProduct: Product, source: TryOnSource) {
+  function enterTryOn(
+    origin: number | AppTab,
+    selectedProduct: Product,
+    source: TryOnSource,
+    comparisonProductIds?: readonly string[],
+  ) {
+    if (isCommerceSaving()) return;
     markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
-      screen: 'tryon', productId: selectedProduct.id, source,
+      screen: 'tryon', productId: selectedProduct.id, source, comparisonProductIds,
     })));
   }
 
@@ -174,12 +184,14 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   }
 
   function showCart(origin: number | AppTab) {
+    if (isCommerceSaving()) return;
     markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, openCart));
   }
 
   function showTryOnProduct(origin: number, productId: string) {
+    if (isCommerceSaving()) return;
     clearToast();
     setNavigation((current) => updateFromScreen(
       current, origin, (previous) => viewTryOnProduct(previous, productId),
@@ -246,6 +258,32 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, { screen: 'orders' })));
+  }
+
+  function openFavorites() {
+    if (isCommerceSaving() || accountBusy) return;
+    Keyboard.dismiss();
+    markUserAction();
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, 'account', (previous) => pushScreen(previous, {
+      screen: 'favorites',
+    })));
+  }
+
+  function compareFavorites(origin: number, productIds: readonly string[]) {
+    const first = productIds.map((id) => getProductById(productsById, id)).find((product) => product !== undefined);
+    if (!first) return;
+    const comparison = getComparisonProductIds(first.id, productIds, (id) => !!getProductById(productsById, id));
+    if (comparison.length >= 2) enterTryOn(origin, first, 'favorites', comparison);
+  }
+
+  async function changeFavorite(productId: string) {
+    if (commerceStatus !== 'ready' || isCommerceSaving() || accountBusy) return;
+    const wasFavorite = favoriteProductIds.includes(productId);
+    const saved = await toggleFavorite(productId);
+    showToast({
+      message: saved ? (wasFavorite ? '已移除收藏。' : '已加入收藏。') : '收藏更新未保存，请重试。',
+    });
   }
 
   function openOrder(origin: number, orderId: string) {
@@ -333,14 +371,15 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     }
   }
 
-  function handleAddToCart(selectedProduct: Product): CartAddResult {
-    const result = addItem(selectedProduct.id);
+  function handleAddToCart(selectedProduct: Product, variantId?: string): CartAddResult {
+    const result = addItem(selectedProduct.id, variantId);
     if (result !== 'added') {
-      if (result === 'unavailable') showToast({ message: '该商品暂不可加购。' });
+      if (result === 'unavailable') showToast({ message: '该商品或规格暂不可加购。' });
       if (result === 'loading') showToast({ message: '本机购物车暂未就绪，请稍后重试。' });
       return result;
     }
-    const message = `已加入购物车：${selectedProduct.name}`;
+    const variantLabel = selectedProduct.variants?.find((variant) => variant.id === variantId)?.label;
+    const message = `已加入购物车：${selectedProduct.name}${variantLabel ? ` · ${variantLabel}` : ''}`;
     showToast({
       message,
       actionLabel: '去购物车',
@@ -355,6 +394,8 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     ? getProductById(productsById, top.productId)
     : undefined;
   const orderHistory = navigation.stack.find((entry) => entry.screen === 'orders');
+  const favorites = navigation.stack.find((entry) => entry.screen === 'favorites');
+  const favoriteSaving = commerceStatus !== 'ready' || commerceSaving || accountBusy;
   const visibleOrder = top?.screen === 'order' ? orders.find((order) => order.id === top.orderId) : undefined;
   const checkout = navigation.stack.find((entry) => entry.screen === 'checkout');
   const selectedAddress = addresses.find((address) => address.id === checkout?.addressId) ?? null;
@@ -400,13 +441,31 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
             profileName={profileName}
             addressCount={addresses.length}
             orderCount={orders.length}
+            favoriteCount={favoriteProductIds.length}
             storageStatus={commerceStatus}
             onRetry={retryCommerceStorage}
             onSaveProfileName={saveProfileName}
             onOpenAddresses={() => openAddresses('account')}
             onOpenOrders={() => openOrders('account')}
+            onOpenFavorites={openFavorites}
           />
         </ScreenLayer>
+        {favorites && (
+          <ScreenLayer key={favorites.key} active={favorites === top}>
+            <FavoritesScreen
+              productIds={favoriteProductIds}
+              storageStatus={commerceStatus}
+              busy={commerceSaving || accountBusy}
+              onRetry={retryCommerceStorage}
+              onBack={() => returnToPreviousScreen(favorites.key)}
+              onBrowse={() => openTab('shop')}
+              onOpenProduct={(productId) => openProductDetail(favorites.key, productId)}
+              onTryOn={(selectedProduct) => enterTryOn(favorites.key, selectedProduct, 'favorites')}
+              onCompare={(productIds) => compareFavorites(favorites.key, productIds)}
+              onRemove={(productId) => void changeFavorite(productId)}
+            />
+          </ScreenLayer>
+        )}
         {navigation.stack.map((entry, index) => {
           if (entry.screen !== 'detail') return null;
           const detailProduct = getProductById(productsById, entry.productId);
@@ -422,7 +481,10 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
               <ProductDetailScreen
                 product={detailProduct}
                 cartCount={summary.totalQuantity}
-                backLabel={previous === 'cart' ? '返回购物车' : '返回商城'}
+                backLabel={previous === 'cart' ? '返回购物车' : previous === 'favorites' ? '返回我的收藏' : '返回商城'}
+                favorite={favoriteProductIds.includes(detailProduct.id)}
+                favoriteBusy={favoriteSaving}
+                onToggleFavorite={() => void changeFavorite(detailProduct.id)}
                 onBack={() => returnToPreviousScreen(entry.key)}
                 onTryOn={(selectedProduct) => enterTryOn(entry.key, selectedProduct, 'detail')}
                 onAddToCart={handleAddToCart}
@@ -437,7 +499,9 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
               product={tryOnProduct}
               source={top.source}
               returnPath={getReturnPath(navigation)}
-              initialMode={resolveInitialTryOnMode(lastMode, !!(top.recoveredPhoto || top.recoveryNotice))}
+              initialMode={resolveInitialTryOnMode(
+                lastMode, !!(top.recoveredPhoto || top.recoveryNotice || top.comparisonProductIds?.length),
+              )}
               onModeChange={setLastMode}
               liveRenderMode={livePreferences.renderMode}
               onLiveRenderModeChange={updateRenderMode}
@@ -445,6 +509,11 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
               onLiveDelegateChange={updateDelegate}
               recoveredPhoto={top.recoveredPhoto}
               recoveryNotice={top.recoveryNotice}
+              initialComparisonIds={top.comparisonProductIds}
+              initialActiveProductId={top.activeProductId}
+              favoriteProductIds={favoriteProductIds}
+              favoriteSaving={favoriteSaving}
+              onToggleFavorite={(selectedProduct) => void changeFavorite(selectedProduct.id)}
               onBack={() => returnToPreviousScreen(top.key)}
               onCameraOpenChange={setCameraOpen}
               onOpenProductDetail={(productId) => showTryOnProduct(top.key, productId)}

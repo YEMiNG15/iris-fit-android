@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Keyboard, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCatalog } from '../catalog/CatalogContext';
+import {
+  EMPTY_DISCOVERY_FILTERS,
+  filterCatalogProducts,
+  formatCatalogDisplayPrice,
+  getDiscoveryOptions,
+  type DiscoveryFilters,
+} from '../catalog/catalogDiscovery';
 import {
   AnimatedChip,
   AnimatedChipBadge,
@@ -16,9 +23,7 @@ import Pagination from '../components/pagination';
 import { Pressable } from '../components/pressable';
 import { ScaleCarousel, type ScaleCarouselHandle } from '../components/scale-carousel';
 import {
-  formatPriceCents,
   getFeaturedProducts,
-  getProductsByCategory,
   resolveCategory,
   resolveFeaturedIndex,
 } from '../data/catalog';
@@ -52,6 +57,9 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
   } = useCatalog();
 
   const [categoryId, setCategoryId] = useState<CategoryId>('all');
+  const [discovery, setDiscovery] = useState<DiscoveryFilters>(EMPTY_DISCOVERY_FILTERS);
+  const [showFilters, setShowFilters] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [featuredSelection, setFeaturedSelection] = useState<{ id: string | undefined; index: number }>({
     id: undefined,
     index: 0,
@@ -59,6 +67,11 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
 
   const categories = catalog?.categories ?? [];
   const selectedCategory = resolveCategory(catalog, categoryId);
+  const filterCount = [discovery.color, discovery.cycle, discovery.price, discovery.diameter]
+    .filter((value) => value !== null).length;
+  const hasQuery = discovery.query.trim().length > 0;
+  const hasDiscovery = hasQuery || filterCount > 0;
+  const options = useMemo(() => getDiscoveryOptions(catalog?.products ?? []), [catalog]);
   const featuredProducts = useMemo(
     () => getFeaturedProducts(catalog, productsById),
     [catalog, productsById],
@@ -80,9 +93,15 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
       setFeaturedSelection({ id: product.id, index });
     }
   }, [featuredProducts]);
+  const matchedProducts = useMemo(
+    () => catalog ? filterCatalogProducts(catalog, discovery) : [],
+    [catalog, discovery],
+  );
   const visibleProducts = useMemo(
-    () => getProductsByCategory(catalog, selectedCategory),
-    [catalog, selectedCategory],
+    () => selectedCategory === 'all'
+      ? matchedProducts
+      : matchedProducts.filter((product) => product.categoryIds.includes(selectedCategory)),
+    [matchedProducts, selectedCategory],
   );
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -90,11 +109,11 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
     for (const category of catalog.categories) {
       counts[category.id] =
         category.id === 'all'
-          ? catalog.products.length
-          : catalog.products.filter((item) => item.categoryIds.includes(category.id)).length;
+          ? matchedProducts.length
+          : matchedProducts.filter((item) => item.categoryIds.includes(category.id)).length;
     }
     return counts;
-  }, [catalog]);
+  }, [catalog, matchedProducts]);
 
   useEffect(() => {
     if (selectedCategory !== categoryId) setCategoryId(selectedCategory);
@@ -116,7 +135,15 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
     }
   }
 
-  const layoutTransition = getListLayoutTransition(reducedMotion);
+  function showAllProducts() {
+    Keyboard.dismiss();
+    setDiscovery(EMPTY_DISCOVERY_FILTERS);
+    setCategoryId('all');
+    setShowFilters(false);
+  }
+
+  const layoutTransition = getListLayoutTransition(reducedMotion || hasDiscovery);
+  const cardEnterAnimation = getCardEnterAnimation(reducedMotion || hasDiscovery);
   const showInitialSkeleton =
     !catalog && (!hydrated || syncStatus === 'bootstrapping' || refreshing);
 
@@ -136,6 +163,8 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
   return (
     <ScrollView
       style={styles.scroll}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       contentContainerStyle={[
         styles.content,
         { paddingBottom: LAYOUT.floatingDockClearance + insets.bottom },
@@ -202,7 +231,87 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
         </View>
       ) : (
         <>
-          {featuredProducts.length > 0 && (
+          <View style={styles.discoverySection}>
+            <View style={styles.searchRow}>
+              <View style={[styles.searchField, searchFocused && styles.searchFieldFocused]}>
+                <TextInput
+                  accessibilityLabel="搜索商品"
+                  placeholder="搜索名称、色系或关键词"
+                  placeholderTextColor={COLORS.lightTextSecondary}
+                  style={styles.searchInput}
+                  value={discovery.query}
+                  maxLength={80}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onChangeText={(query) => setDiscovery((current) => ({ ...current, query }))}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  onSubmitEditing={Keyboard.dismiss}
+                />
+                {discovery.query.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清除搜索"
+                    onPress={() => setDiscovery((current) => ({ ...current, query: '' }))}
+                    style={styles.clearSearch}
+                  >
+                    <Text style={styles.clearSearchText}>×</Text>
+                  </Pressable>
+                )}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={filterCount ? `商品筛选，已选 ${filterCount} 项` : '商品筛选'}
+                accessibilityState={{ expanded: showFilters }}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowFilters((visible) => !visible);
+                }}
+                style={[styles.filterToggle, (showFilters || filterCount > 0) && styles.filterToggleActive]}
+              >
+                <Text style={[styles.filterToggleText, (showFilters || filterCount > 0) && styles.filterToggleTextActive]}>
+                  {filterCount > 0 ? `筛选 ${filterCount}` : '筛选'}
+                </Text>
+              </Pressable>
+            </View>
+            {showFilters && (
+              <View style={styles.filterPanel}>
+                <DiscoveryFacet
+                  label="色系" options={options.colors} value={discovery.color}
+                  onChange={(color) => setDiscovery((current) => ({ ...current, color }))}
+                />
+                <DiscoveryFacet
+                  label="佩戴周期" options={options.cycles} value={discovery.cycle}
+                  onChange={(cycle) => setDiscovery((current) => ({ ...current, cycle }))}
+                />
+                <DiscoveryFacet
+                  label="价格" options={options.prices} value={discovery.price}
+                  onChange={(price) => setDiscovery((current) => ({ ...current, price }))}
+                />
+                <DiscoveryFacet
+                  label="着色直径" options={options.diameters} value={discovery.diameter}
+                  onChange={(diameter) => setDiscovery((current) => ({ ...current, diameter }))}
+                />
+                <View style={styles.filterActions}>
+                  {filterCount > 0 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setDiscovery((current) => ({ ...EMPTY_DISCOVERY_FILTERS, query: current.query }))}
+                      style={styles.resetFilters}
+                    >
+                      <Text style={styles.filterToggleText}>重置筛选</Text>
+                    </Pressable>
+                  )}
+                  <Pressable accessibilityRole="button" onPress={() => setShowFilters(false)} style={styles.showResults}>
+                    <Text style={styles.showResultsText}>查看结果（{visibleProducts.length} 款）</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </View>
+
+          {!hasDiscovery && !showFilters && featuredProducts.length > 0 && (
             <View style={styles.showcaseSection}>
               <View style={[styles.sectionHeader, styles.showcaseHeader]}>
                 <Text style={styles.sectionTitle}>精选画廊</Text>
@@ -262,7 +371,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
 
                     <View style={styles.heroFooter}>
                       <View>
-                        <Text style={styles.heroPrice}>{formatPriceCents(product.priceCents)}</Text>
+                        <Text style={styles.heroPrice}>{formatCatalogDisplayPrice(product)}</Text>
                         <Text style={styles.heroSpec}>{product.packSpec}</Text>
                       </View>
                       <View style={styles.heroCta}>
@@ -292,8 +401,10 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
           <View style={styles.catalogSection}>
             <View style={styles.catalogStickyHeader}>
               <View style={[styles.sectionHeader, styles.catalogSectionHeader]}>
-                <Text style={styles.sectionTitle}>分类浏览</Text>
-                <Text style={styles.sectionHint}>共 {visibleProducts.length} 款</Text>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>
+                  {hasQuery ? '搜索结果' : filterCount > 0 ? '筛选结果' : '分类浏览'}
+                </Text>
+                <Text accessibilityLiveRegion="polite" style={styles.sectionHint}>共 {visibleProducts.length} 款</Text>
               </View>
 
               <ScrollView
@@ -323,13 +434,20 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
               <View style={styles.productList}>
                 {visibleProducts.length === 0 ? (
                   <View style={styles.emptyCategoryCard}>
-                    <Text style={styles.emptyCategoryText}>该分类暂无在架商品</Text>
+                    <Text style={styles.emptyCategoryText}>
+                      {hasDiscovery ? '没有符合当前条件的商品' : '该分类暂无在架商品'}
+                    </Text>
+                    {(hasDiscovery || selectedCategory !== 'all') && (
+                      <Pressable accessibilityRole="button" onPress={showAllProducts} style={styles.emptyReset}>
+                        <Text style={styles.filterToggleText}>查看全部商品</Text>
+                      </Pressable>
+                    )}
                   </View>
                 ) : (
                   visibleProducts.map((product) => (
                     <Animated.View
                       key={product.id}
-                      entering={getCardEnterAnimation(reducedMotion)}
+                      entering={cardEnterAnimation}
                       layout={layoutTransition}
                     >
                       <Pressable
@@ -350,7 +468,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                         <View style={styles.productBody}>
                           <View style={styles.productTitleRow}>
                             <Text style={styles.productName}>{product.name}</Text>
-                            <Text style={styles.price}>{formatPriceCents(product.priceCents)}</Text>
+                            <Text style={styles.price}>{formatCatalogDisplayPrice(product)}</Text>
                           </View>
                           <Text style={styles.productSubtitle}>{product.subtitle}</Text>
                           <View style={styles.tagRow}>
@@ -372,6 +490,47 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
         </>
       )}
     </ScrollView>
+  );
+}
+
+type FacetOption<Value> = { id: Value; label: string; swatch?: string };
+
+function DiscoveryFacet<Value extends string | number>({ label, options, value, onChange }: {
+  label: string;
+  options: readonly FacetOption<Value>[];
+  value: Value | null;
+  onChange: (value: Value | null) => void;
+}) {
+  if (!options.length && value === null) return null;
+  const choices: FacetOption<Value | null>[] = [{ id: null, label: '不限' }, ...options];
+
+  return (
+    <View style={styles.facet}>
+      <Text style={styles.facetLabel}>{label}</Text>
+      <ScrollView
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.facetChoices}
+      >
+        {choices.map((choice) => {
+          const selected = choice.id === value;
+          return (
+            <Pressable
+              key={choice.id ?? 'any'}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}，${choice.label}`}
+              accessibilityState={{ selected }}
+              onPress={() => onChange(choice.id)}
+              style={[styles.facetChoice, selected && styles.facetChoiceSelected]}
+            >
+              {choice.swatch && <View importantForAccessibility="no" style={[styles.facetSwatch, { backgroundColor: choice.swatch }]} />}
+              <Text style={[styles.facetChoiceText, selected && styles.facetChoiceTextSelected]}>{choice.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -487,6 +646,89 @@ const styles = StyleSheet.create({
   showcaseSection: {
     gap: 8,
   },
+  discoverySection: { paddingHorizontal: 16, gap: 10 },
+  searchRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  searchField: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.lightCardBorder,
+    borderRadius: LAYOUT.radiusButton,
+    backgroundColor: COLORS.lightCardBg,
+  },
+  searchFieldFocused: { borderColor: COLORS.lightAccentWarm },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: LAYOUT.minTouchTarget,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    color: COLORS.lightTextPrimary,
+    fontSize: 14,
+  },
+  clearSearch: {
+    minHeight: LAYOUT.minTouchTarget,
+    minWidth: LAYOUT.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearSearchText: { fontSize: 22, color: COLORS.lightTextSecondary },
+  filterToggle: {
+    minHeight: LAYOUT.minTouchTarget,
+    minWidth: LAYOUT.minTouchTarget,
+    maxWidth: '40%',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    justifyContent: 'center',
+    borderRadius: LAYOUT.radiusButton,
+    borderWidth: 1,
+    borderColor: COLORS.lightCardBorder,
+    backgroundColor: COLORS.lightCardBg,
+  },
+  filterToggleActive: { backgroundColor: COLORS.darkStageBg, borderColor: COLORS.darkStageBg },
+  filterToggleText: { color: COLORS.lightTextPrimary, fontWeight: '700', textAlign: 'center' },
+  filterToggleTextActive: { color: COLORS.darkTextPrimary },
+  filterPanel: {
+    borderRadius: LAYOUT.radiusCard,
+    borderWidth: 1,
+    borderColor: COLORS.lightCardBorder,
+    backgroundColor: COLORS.lightCardBg,
+    padding: 12,
+    gap: 12,
+  },
+  facet: { gap: 5 },
+  facetLabel: { color: COLORS.lightTextPrimary, fontSize: 13, fontWeight: '700' },
+  facetChoices: { gap: 6, alignItems: 'stretch' },
+  facetChoice: {
+    minHeight: LAYOUT.minTouchTarget,
+    minWidth: LAYOUT.minTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: LAYOUT.radiusPill,
+    backgroundColor: COLORS.lightSurfaceMuted,
+  },
+  facetChoiceSelected: { backgroundColor: COLORS.darkStageBg },
+  facetChoiceText: { color: COLORS.lightTextPrimary, fontSize: 13, fontWeight: '600' },
+  facetChoiceTextSelected: { color: COLORS.darkTextPrimary },
+  facetSwatch: { width: 12, height: 12, borderRadius: 6, borderWidth: 1, borderColor: COLORS.lightCardBorder },
+  filterActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'stretch' },
+  resetFilters: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 10 },
+  showResults: {
+    minHeight: LAYOUT.minTouchTarget,
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: LAYOUT.radiusButton,
+    backgroundColor: COLORS.darkStageBg,
+  },
+  showResultsText: { color: COLORS.darkTextPrimary, textAlign: 'center', fontWeight: '700' },
   catalogSection: {
     gap: 10,
   },
@@ -571,6 +813,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   heroPrice: {
+    flexShrink: 1,
     fontSize: 21,
     fontWeight: '800',
     color: COLORS.darkAccent,
@@ -618,13 +861,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.lightCardBorder,
     paddingVertical: 26,
+    paddingHorizontal: 12,
     alignItems: 'center',
+    gap: 6,
   },
   emptyCategoryText: {
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.lightTextSecondary,
+    textAlign: 'center',
   },
+  emptyReset: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 12 },
   productCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -655,6 +902,8 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
     color: COLORS.lightAccent,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   productSubtitle: {
     fontSize: 13,

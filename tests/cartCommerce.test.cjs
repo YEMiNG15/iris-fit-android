@@ -10,8 +10,18 @@ const {
   prepareSimulatedCheckout,
   prepareSimulatedReorder,
   removeDeliveryAddress,
+  toggleFavoriteProduct,
 } = require('../src/cart/cartCommerce.ts');
-const { serializeCart, summarizeCart } = require('../src/cart/cartLogic.ts');
+const {
+  cartItemKey,
+  getCartQuantity,
+  parsePersistedCart,
+  removeCartItem,
+  serializeCart,
+  setCartItemQuantity,
+  summarizeCart,
+  tryAddCartItem,
+} = require('../src/cart/cartLogic.ts');
 const { createCommercePersistence, getCommerceStorageFiles } = require('../src/cart/cartPersistence.ts');
 const { createCheckoutQuote, normalizeNewProfileName, validateDeliveryAddress } = require('../src/orders/orderLogic.ts');
 
@@ -26,8 +36,9 @@ const cart = {
   orders: [],
   addresses: [address],
   defaultAddressId: address.id,
+  favoriteProductIds: [],
 };
-const products = { gray: { id: 'gray', name: '雾感灰', priceCents: 9900 } };
+const products = { gray: { id: 'gray', name: '雾感灰', priceCents: 9900, packSpec: '1 盒' } };
 const initialSummary = summarizeCart(cart.items, products);
 const reviewedQuote = createCheckoutQuote(initialSummary);
 const createdAt = 1796200000000;
@@ -187,7 +198,7 @@ test('persisted commerce rejects invalid order prices and timestamps instead of 
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, cancelledAt: createdAt - 1 }])), null);
 });
 
-test('v1 commerce history loads without addresses and is preserved when the v2 address book is saved', async () => {
+test('v1 commerce history loads without addresses and is preserved when the current address book is saved', async () => {
   const { deliveryAddress, ...previousOrder } = prepareOrder().order;
   const oldRecord = { version: 1, revision: 1, items: cart.items, profileName: '小雨', orders: [previousOrder] };
   const slots = [null, JSON.stringify(oldRecord)];
@@ -202,7 +213,7 @@ test('v1 commerce history loads without addresses and is preserved when the v2 a
   assert.deepEqual(restored.addresses, []);
   const prepared = prepareAddressSave(restored, secondAddress, createdAt);
   await persistence.commit(prepared.snapshot);
-  assert.equal(JSON.parse(slots[0]).version, 2);
+  assert.equal(JSON.parse(slots[0]).version, 3);
   assert.deepEqual(await createCommercePersistence(storage).load(), prepared.snapshot);
 });
 
@@ -297,4 +308,95 @@ test('account snapshots start empty and the guest alone sees its legacy cart', a
   assert.deepEqual(await open(anotherFiles).load(), EMPTY_COMMERCE_SNAPSHOT);
   assert.deepEqual(await open(guestFiles).load(), { ...EMPTY_COMMERCE_SNAPSHOT, items: cart.items });
   assert.deepEqual(await open(accountFiles).load(), accountSnapshot);
+});
+
+const standard = { id: 'standard', label: '标准', packSpec: '2 片/盒', priceCents: 12900 };
+const valuePack = { id: 'value-pack', label: '组合装', priceCents: 21900 };
+const unavailable = { id: 'unavailable', label: '停售', priceCents: 1000, available: false };
+const withVariants = variants => ({ gray: { ...products.gray, variants } });
+const variantCatalog = withVariants([standard, valuePack, unavailable]);
+
+test('a product with options requires a live choice and maintains independent cart quantities', () => {
+  const legacyBase = [{ productId: 'gray', quantity: 2 }];
+  assert.equal(tryAddCartItem(legacyBase, 'gray', variantCatalog).status, 'unavailable');
+  assert.equal(tryAddCartItem(legacyBase, 'gray', variantCatalog, unavailable.id).status, 'unavailable');
+  assert.equal(tryAddCartItem(legacyBase, 'gray', variantCatalog, 'unknown').status, 'unavailable');
+  assert.equal(tryAddCartItem(legacyBase, 'gray', variantCatalog, undefined, true).items[0].quantity, 3);
+  assert.equal(tryAddCartItem([], 'gray', variantCatalog, undefined, true).status, 'unavailable');
+  const withStandard = tryAddCartItem(legacyBase, 'gray', variantCatalog, standard.id).items;
+  const atLimit = setCartItemQuantity(withStandard, 'gray', 99, variantCatalog, standard.id);
+  assert.equal(tryAddCartItem(atLimit, 'gray', variantCatalog, standard.id).status, 'limit');
+  const added = tryAddCartItem(atLimit, 'gray', variantCatalog, valuePack.id);
+  assert.equal(added.status, 'added');
+  assert.equal(getCartQuantity(added.items, 'gray'), 2);
+  assert.equal(getCartQuantity(added.items, 'gray', standard.id), 99);
+  assert.equal(getCartQuantity(added.items, 'gray', valuePack.id), 1);
+  assert.notEqual(cartItemKey('gray', standard.id), cartItemKey('gray', valuePack.id));
+  assert.deepEqual(parsePersistedCart(serializeCart(added.items)), added.items);
+
+  const summary = summarizeCart(added.items, variantCatalog);
+  assert.deepEqual(summary.lines.map(line => line.unitPriceCents), [9900, 12900, 21900]);
+  assert.equal(summary.totalCents, 2 * 9900 + 99 * 12900 + 21900);
+  assert.deepEqual(removeCartItem(added.items, 'gray', standard.id), [legacyBase[0], added.items[2]]);
+});
+
+test('checkout snapshots variants and removes only the purchased selections', () => {
+  const items = [
+    { productId: 'gray', variantId: standard.id, quantity: 2 },
+    { productId: 'gray', variantId: valuePack.id, quantity: 3 },
+    { productId: 'gray', variantId: unavailable.id, quantity: 7 },
+    { productId: 'gray', variantId: 'removed-option', quantity: 2 },
+  ];
+  const snapshot = { ...cart, items, favoriteProductIds: ['gray'] };
+  const summary = summarizeCart(items, variantCatalog);
+  assert.deepEqual(summary.unavailableItems, items.slice(2));
+  assert.deepEqual(removeCartItem(items, 'gray', unavailable.id), [items[0], items[1], items[3]]);
+  const quote = createCheckoutQuote(summary);
+  assert.deepEqual(quote.lines.map(line => [line.variantId, line.variantLabel, line.unitPriceCents]), [
+    [standard.id, '标准 · 2 片/盒', standard.priceCents],
+    [valuePack.id, '组合装 · 1 盒', valuePack.priceCents],
+  ]);
+
+  const packChanged = summarizeCart(items, withVariants([{ ...standard, packSpec: '4 片/盒' }, valuePack]));
+  assert.equal(prepareSimulatedCheckout(snapshot, packChanged, quote, createdAt, address.id).status, 'changed');
+  const placed = prepareSimulatedCheckout(snapshot, summary, quote, createdAt, address.id);
+  assert.equal(placed.status, 'prepared');
+  assert.equal(placed.order.totalCents, 2 * standard.priceCents + 3 * valuePack.priceCents);
+  assert.deepEqual(placed.snapshot.items, items.slice(2));
+  assert.deepEqual(placed.snapshot.favoriteProductIds, ['gray']);
+  assert.deepEqual(parseCommerceSnapshot(JSON.stringify({ version: 3, revision: 1, ...placed.snapshot }))?.orders, [placed.order]);
+  const cancelled = cancelOrder(placed.snapshot, placed.order.id, createdAt + 1);
+  assert.deepEqual(cancelled.orders[0].lines, placed.order.lines);
+
+  const current = withVariants([{ ...standard, priceCents: 15900 }, { ...valuePack, available: false }]);
+  const fromHistory = { ...placed.snapshot, items: [{ ...items[0], quantity: 98 }, ...items.slice(2)] };
+  const reordered = prepareSimulatedReorder(fromHistory, placed.order.id, current);
+  assert.equal(reordered.status, 'prepared');
+  assert.equal(reordered.addedQuantity, 1);
+  assert.equal(reordered.skippedQuantity, 4);
+  assert.equal(summarizeCart(reordered.snapshot.items, current).totalCents, 99 * 15900);
+  assert.deepEqual(reordered.snapshot.orders[0].lines, placed.order.lines);
+});
+
+test('favorites survive a version upgrade and stay isolated in the account that saved them', async () => {
+  const files = getCommerceStorageFiles('lens-favorites');
+  const { favoriteProductIds: _favorites, ...v2 } = cart;
+  const disk = new Map([[files.slots[1], JSON.stringify({ version: 2, revision: 1, ...v2 })]]);
+  const open = namespace => createCommercePersistence({
+    readSlot: async slot => disk.get(namespace.slots[slot]) ?? null,
+    readLegacyCart: async () => null,
+    writeSlot: async (slot, data) => { disk.set(namespace.slots[slot], data); },
+  });
+  const persistence = open(files);
+  const current = await persistence.load();
+  assert.deepEqual(current, cart);
+  assert.equal(toggleFavoriteProduct(current, 'retired', products), null);
+  const next = toggleFavoriteProduct(current, 'gray', products);
+  assert.deepEqual(next.favoriteProductIds, ['gray']);
+  await persistence.commit(next);
+  assert.deepEqual(await open(files).load(), next);
+  assert.deepEqual(await open(getCommerceStorageFiles()).load(), EMPTY_COMMERCE_SNAPSHOT);
+  assert.deepEqual(await open(getCommerceStorageFiles('another')).load(), EMPTY_COMMERCE_SNAPSHOT);
+  await persistence.commit(toggleFavoriteProduct(next, 'gray', {}));
+  assert.deepEqual(await open(files).load(), cart);
 });

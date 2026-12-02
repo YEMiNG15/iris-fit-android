@@ -60,9 +60,10 @@ export function OrderLines({ lines }: { lines: CheckoutQuote['lines'] }) {
   return (
     <View style={orderStyles.panel}>
       {lines.map((line, index) => (
-        <View key={line.productId} style={[orderStyles.line, index > 0 && orderStyles.divider]}>
+        <View key={JSON.stringify([line.productId, line.variantId])} style={[orderStyles.line, index > 0 && orderStyles.divider]}>
           <View style={orderStyles.lineInfo}>
             <Text style={orderStyles.lineName}>{line.productName}</Text>
+            {line.variantLabel && <Text style={orderStyles.supporting}>{line.variantLabel}</Text>}
             <Text style={orderStyles.supporting}>
               {formatPriceCents(line.unitPriceCents)} × {line.quantity}
             </Text>

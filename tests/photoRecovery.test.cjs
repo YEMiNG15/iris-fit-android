@@ -59,6 +59,29 @@ test('old markers restore by product while invalid paths fall back to their vali
   assert.match(h2.arrivals[0].stack.at(-1).recoveryNotice, /重新选图/);
 });
 
+test('photo recovery restores the active lens and comparison from favorites', async () => {
+  const path = { tab: 'account', screens: [{ screen: 'favorites' }] };
+  const context = parsePendingTryOnContext({
+    productId: 'first', source: 'favorites', returnPath: path,
+    comparisonProductIds: ['first', 'second', 'second'], activeProductId: 'second',
+  }, hasProduct);
+  const h = setup(context);
+  await h.recovery.check();
+  const current = h.arrivals[0];
+  const entry = current.stack.at(-1);
+  assert.deepEqual(entry.comparisonProductIds, ['first', 'second']);
+  assert.equal(entry.activeProductId, 'second');
+  assert.deepEqual(entry.recoveredPhoto, selected.input);
+  assert.equal(activeScreen(goBack(current)), 'favorites');
+
+  const unavailable = parsePendingTryOnContext({
+    productId: 'first', source: 'favorites', returnPath: path,
+    comparisonProductIds: ['first', 'removed'], activeProductId: 'removed',
+  }, hasProduct);
+  assert.deepEqual(unavailable.comparisonProductIds, ['first']);
+  assert.equal(unavailable.activeProductId, undefined);
+});
+
 test('missing context and delisted products cannot restore a route and discard the selected file', async () => {
   const context = parsePendingTryOnContext({ productId: 'removed', source: 'detail' }, hasProduct);
   assert.equal(context, null);

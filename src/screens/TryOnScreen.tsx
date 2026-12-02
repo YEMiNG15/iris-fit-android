@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCameraPermissions } from 'expo-camera';
 import {
   ActivityIndicator,
@@ -12,6 +12,7 @@ import {
 import { useSharedValue } from 'react-native-reanimated';
 
 import type { TryOnResult } from '../../modules/iris-fit/src/IrisFitModule';
+import { formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
 import { useCatalog } from '../catalog/CatalogContext';
 import type { CartAddResult } from '../cart/CartContext';
 import AddToCartButton from '../components/AddToCartButton';
@@ -20,11 +21,14 @@ import LensPreview from '../components/LensPreview';
 import LiveTryOnStage from '../components/LiveTryOnStage';
 import { NumberFlow } from '../components/number-flow';
 import PhotoCompare from '../components/PhotoCompare';
+import PhotoLensComparison from '../components/PhotoLensComparison';
 import { Pressable } from '../components/pressable';
+import { getProductById } from '../data/catalog';
 import { useAppReducedMotion } from '../theme/motion';
 import { COLORS, SPRINGS } from '../theme/tokens';
 import { getEyeDetailCrop } from '../tryOnGeometry';
 import { toPhotoInput } from '../tryOnInput';
+import { getComparisonProductIds, getRenderedComparisonProduct, toggleComparisonProduct } from '../tryOn/photoComparison';
 import { pickPhoto } from '../tryOn/photoPicker';
 import type { PhotoInput, PhotoSessionState } from '../tryOn/photoSession';
 import { photoWorkspace } from '../tryOn/photoWorkspace';
@@ -50,6 +54,8 @@ type TryOnScreenProps = {
   source: PendingTryOnContext['source'];
   returnPath: NonNullable<PendingTryOnContext['returnPath']>;
   initialMode: TryOnMode;
+  initialComparisonIds?: readonly string[];
+  initialActiveProductId?: string;
   onModeChange: (mode: TryOnMode) => void;
   liveRenderMode: LiveRenderMode;
   onLiveRenderModeChange: (mode: LiveRenderMode) => void;
@@ -60,7 +66,10 @@ type TryOnScreenProps = {
   onBack: () => void;
   onCameraOpenChange: (open: boolean) => void;
   onOpenProductDetail: (productId: string) => void;
-  onAddToCart: (product: Product) => CartAddResult;
+  onAddToCart: (product: Product, variantId?: string) => CartAddResult;
+  favoriteProductIds: readonly string[];
+  favoriteSaving: boolean;
+  onToggleFavorite: (product: Product) => void;
 };
 
 function failureMessage(result: Exclude<TryOnResult, { status: 'ok' }>) {
@@ -81,6 +90,8 @@ export default function TryOnScreen({
   source,
   returnPath,
   initialMode,
+  initialComparisonIds,
+  initialActiveProductId,
   onModeChange,
   liveRenderMode,
   onLiveRenderModeChange,
@@ -92,6 +103,9 @@ export default function TryOnScreen({
   onCameraOpenChange,
   onOpenProductDetail,
   onAddToCart,
+  favoriteProductIds,
+  favoriteSaving,
+  onToggleFavorite,
 }: TryOnScreenProps) {
   const [mode, setMode] = useState<TryOnMode>(initialMode);
   const [photoState, setPhotoState] = useState<PhotoSessionState>({
@@ -105,14 +119,30 @@ export default function TryOnScreen({
   const reducedMotion = useAppReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
   const [cameraPermission, requestCameraPermission, refreshCameraPermission] = useCameraPermissions();
-  const { lensStates, retryLensTexture } = useCatalog();
-  const lensState = lensStates[product.lensId];
+  const { catalog, productsById, lensesById, lensStates, retryLensTexture } = useCatalog();
+  const [chosenIds, setChosenIds] = useState<readonly string[]>(initialComparisonIds ?? []);
+  const [requestedProductId, setRequestedProductId] = useState(initialActiveProductId ?? product.id);
+  const comparisonIds = useMemo(() => getComparisonProductIds(
+    product.id, chosenIds, id => !!getProductById(productsById, id),
+  ), [product.id, chosenIds, productsById]);
+  const comparisonProducts = comparisonIds.map(id => getProductById(productsById, id) ?? product);
+  const activeProduct = comparisonProducts.find(item => item.id === requestedProductId) ?? product;
+  const lensState = lensStates[activeProduct.lensId];
   const canRetryLens = lensState?.status === 'idle' || lensState?.status === 'error';
   const lensUri = lensState?.status === 'ready' ? lensState.uri : null;
   const lensKey = lensState?.status === 'ready' ? lensState.cacheKey : null;
   const { preview: committedPreview, candidate: staged, loading, notice } = photoState;
-  const preview = committedPreview?.request.lens?.cacheKey === lensKey ? committedPreview : null;
-  const candidate = staged?.request.lens?.cacheKey === lensKey ? staged : null;
+  const committedProduct = getRenderedComparisonProduct(committedPreview?.request.lens, productsById, lensesById);
+  const preview = committedProduct ? committedPreview : null;
+  const candidate = staged?.request.lens?.productId === activeProduct.id
+    && staged.request.lens.cacheKey === lensKey ? staged : null;
+  const photoProduct = committedProduct ?? activeProduct;
+  const displayedProduct = mode === 'photo' ? photoProduct : product;
+  const displayedLens = lensStates[displayedProduct.lensId];
+  const productAvailable = mode === 'live' || !committedPreview || !!preview;
+  const comparing = !!committedPreview && (!preview || photoProduct.id !== activeProduct.id);
+  const preparing = lensState?.status === 'downloading';
+  const favorite = favoriteProductIds.includes(displayedProduct.id);
 
   const mounted = useRef(false);
   const choosingInput = useRef(false);
@@ -141,8 +171,17 @@ export default function TryOnScreen({
   }, [onCameraOpenChange, photoSession]);
 
   useLayoutEffect(() => {
-    photoSession.setLens(lensUri && lensKey ? { uri: lensUri, cacheKey: lensKey } : null);
-  }, [lensUri, lensKey, photoSession]);
+    photoSession.setLens(lensUri && lensKey
+      ? { uri: lensUri, cacheKey: lensKey, productId: activeProduct.id }
+      : null);
+  }, [lensUri, lensKey, activeProduct.id, photoSession]);
+
+  useEffect(() => {
+    if (chosenIds.length !== comparisonIds.length || chosenIds.some((id, index) => id !== comparisonIds[index])) {
+      setChosenIds(comparisonIds);
+    }
+    if (requestedProductId !== activeProduct.id) setRequestedProductId(activeProduct.id);
+  }, [activeProduct.id, chosenIds, comparisonIds, requestedProductId]);
 
   useEffect(() => {
     onCameraOpenChange(cameraOpen);
@@ -161,6 +200,16 @@ export default function TryOnScreen({
     if (nextMode === 'live' && choosingInput.current) return;
     setMode(nextMode);
     onModeChange(nextMode);
+  }
+
+  function selectComparisonProduct(productId: string) {
+    if (productId !== activeProduct.id) {
+      setRequestedProductId(productId);
+    } else if (canRetryLens) {
+      void retryLensTexture(activeProduct.lensId);
+    } else if (comparing && notice && !loading) {
+      photoSession.retryLens();
+    }
   }
 
   useEffect(() => {
@@ -192,7 +241,13 @@ export default function TryOnScreen({
     if (choosingInput.current) return;
     choosingInput.current = true;
     setInputBusy(true);
-    savePendingTryOnContext({ productId: product.id, source, returnPath });
+    savePendingTryOnContext({
+      productId: product.id,
+      source,
+      returnPath,
+      comparisonProductIds: comparisonIds,
+      activeProductId: activeProduct.id,
+    });
     const generation = inputGeneration.current;
     try {
       const picked = await pickPhoto();
@@ -254,8 +309,15 @@ export default function TryOnScreen({
   }
 
   const generating = loading;
-  const preparing = lensState?.status === 'downloading';
   const problem = notice;
+  let previewNotice = problem;
+  if (comparing) {
+    if (generating) previewNotice = `正在试戴 ${activeProduct.name}。`;
+    else if (preparing) previewNotice = `正在下载 ${activeProduct.name} 的试戴纹理。`;
+    else if (problem) previewNotice = `${activeProduct.name} · ${problem}`;
+  } else if (generating) {
+    previewNotice = '正在生成新试戴效果，当前照片仍可对比。';
+  }
   const photoSources = (
     <View style={styles.sourceRow}>
       <Pressable
@@ -286,14 +348,25 @@ export default function TryOnScreen({
       <View style={styles.headerRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={source === 'cart' ? '返回购物车' : '返回商品详情'}
+          accessibilityLabel={source === 'cart' ? '返回购物车' : source === 'favorites' ? '返回我的收藏' : '返回商品详情'}
           onPress={onBack}
           style={styles.backButton}
         >
           <Text style={styles.backText}>‹ 返回</Text>
         </Pressable>
         <Text accessibilityRole="header" style={styles.title}>试戴预览</Text>
-        <View style={styles.headerSpacer} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? `取消收藏 ${displayedProduct.name}` : `收藏 ${displayedProduct.name}`}
+          accessibilityState={{ selected: favorite, busy: favoriteSaving, disabled: favoriteSaving || !productAvailable }}
+          disabled={favoriteSaving || !productAvailable}
+          feedback={{ haptic: true, hapticType: 'selection' }}
+          pressAnimation={STAGE_PRESS}
+          onPress={() => onToggleFavorite(displayedProduct)}
+          style={[styles.favoriteButton, !productAvailable && styles.buttonDisabled]}
+        >
+          <Text style={[styles.favoriteText, favorite && styles.favoriteSelected]}>{favorite ? '♥' : '♡'}</Text>
+        </Pressable>
       </View>
 
       <View style={styles.modeBar} accessibilityRole="tablist">
@@ -329,12 +402,25 @@ export default function TryOnScreen({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {mode === 'photo' && (
+          <PhotoLensComparison
+            products={catalog?.products ?? [product]}
+            selectedProducts={comparisonProducts}
+            favoriteIds={favoriteProductIds}
+            activeProductId={preview ? photoProduct.id : committedPreview || generating ? null : activeProduct.id}
+            pendingProductId={(comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
+            onSelect={selectComparisonProduct}
+            onToggle={id => setChosenIds(current => toggleComparisonProduct(
+              getComparisonProductIds(product.id, current, itemId => !!getProductById(productsById, itemId)), id,
+            ))}
+          />
+        )}
         <View style={styles.stage}>
           {mode === 'live' ? (
             <LiveTryOnStage
               active={mode === 'live' && !cameraOpen}
               product={product}
-              lensState={lensState}
+              lensState={lensStates[product.lensId]}
               maxHeight={Math.max(190, Math.min(windowHeight * 0.36, 380))}
               renderMode={liveRenderMode}
               onRenderModeChange={onLiveRenderModeChange}
@@ -363,11 +449,11 @@ export default function TryOnScreen({
                     <View style={styles.previewHeader}>
                       <View style={styles.previewHeading}>
                         <View
-                          style={[styles.lensAccent, { backgroundColor: product.swatchHex }]}
+                          style={[styles.lensAccent, { backgroundColor: (pending ? activeProduct : photoProduct).swatchHex }]}
                           importantForAccessibility="no"
                         />
-                        <Text accessibilityRole="header" style={styles.previewTitle}>
-                          {activeCrop ? '双眼细节' : '全图对比'}
+                        <Text accessibilityRole="header" numberOfLines={1} style={styles.previewTitle}>
+                          {pending ? activeProduct.name : photoProduct.name}
                         </Text>
                       </View>
                       {eyeCrop && (
@@ -387,7 +473,7 @@ export default function TryOnScreen({
                       crop={activeCrop}
                       maxHeight={Math.max(160, Math.min(windowHeight * 0.46, 480))}
                       split={dividerRatio}
-                      animateReveal={pending}
+                      animateReveal={pending && layer.request.resetView}
                       active={!pending}
                       onImagesSettled={photoSession.settleImages}
                     />
@@ -400,7 +486,7 @@ export default function TryOnScreen({
                   <View style={styles.eyeGuide} importantForAccessibility="no-hide-descendants">
                     <View style={styles.guideEye}><View style={styles.guideIris} /></View>
                     <View style={styles.guideEye}>
-                      <View style={[styles.guideIris, { backgroundColor: product.swatchHex }]} />
+                      <View style={[styles.guideIris, { backgroundColor: activeProduct.swatchHex }]} />
                     </View>
                   </View>
                   {generating || preparing ? (
@@ -425,7 +511,7 @@ export default function TryOnScreen({
                           accessibilityRole="button"
                           feedback={{ haptic: true, hapticType: 'light' }}
                           pressAnimation={STAGE_PRESS}
-                          onPress={() => void retryLensTexture(product.lensId)}
+                          onPress={() => void retryLensTexture(activeProduct.lensId)}
                           style={[styles.sourceButton, styles.galleryButton]}
                         >
                           <Text style={styles.galleryText}>重试下载试戴效果</Text>
@@ -440,19 +526,19 @@ export default function TryOnScreen({
           )}
         </View>
 
-        {mode === 'photo' && preview && (problem || generating) && (
+        {mode === 'photo' && committedPreview && previewNotice && (
           <View style={styles.previewNotice}>
             <Text accessibilityLiveRegion="polite" style={styles.previewNoticeText}>
-              {generating ? '正在生成新试戴效果，当前照片仍可对比。' : problem}
+              {previewNotice}
             </Text>
-            {!generating && canRetryLens && (
+            {!generating && !preparing && (canRetryLens || (comparing && !!lensKey)) && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void retryLensTexture(product.lensId)}
+                onPress={() => selectComparisonProduct(activeProduct.id)}
                 pressAnimation={STAGE_PRESS}
                 style={styles.utilityButton}
               >
-                <Text style={styles.changeButtonText}>重试下载试戴效果</Text>
+                <Text style={styles.changeButtonText}>{canRetryLens ? '重试下载试戴效果' : '重试此款试戴'}</Text>
               </Pressable>
             )}
           </View>
@@ -467,7 +553,7 @@ export default function TryOnScreen({
               style={[styles.changeButton, showPhotoSources && styles.changeButtonOpen]}
             >
               <Text style={styles.changeButtonText}>
-                {showPhotoSources ? '收起换图选项' : problem ? '重新选图' : '换照片'}
+                {showPhotoSources ? '收起换图选项' : problem && !comparing ? '重新选图' : '换照片'}
               </Text>
               <View style={[styles.changeChevron, showPhotoSources && styles.changeChevronOpen]} />
             </Pressable>
@@ -500,43 +586,52 @@ export default function TryOnScreen({
       <View style={styles.productBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`查看 ${product.name} 详情`}
+          accessibilityLabel={`查看 ${displayedProduct.name} 详情`}
+          accessibilityState={{ disabled: !productAvailable }}
+          disabled={!productAvailable}
           pressAnimation={{ scale: 0.98, useSpring: true }}
-          onPress={() => onOpenProductDetail(product.id)}
+          onPress={() => onOpenProductDetail(displayedProduct.id)}
           style={styles.productInfo}
         >
           <LensPreview
-            textureUri={lensState?.uri ?? null}
-            swatchHex={product.swatchHex}
-            ringHex={product.ringHex}
+            textureUri={displayedLens?.uri ?? null}
+            swatchHex={displayedProduct.swatchHex}
+            ringHex={displayedProduct.ringHex}
             size={46}
             surface="light"
           />
           <View style={styles.productText}>
             <Text style={styles.productName} numberOfLines={1}>
-              {product.name}
+              {displayedProduct.name}
             </Text>
             <View style={styles.productMetaRow}>
-              <Text style={styles.productSpec}>{product.packSpec}</Text>
+              <Text style={styles.productSpec}>{displayedProduct.variants?.length ? '可选规格' : displayedProduct.packSpec}</Text>
               <Text style={styles.productDot}>·</Text>
-              <NumberFlow
-                value={product.priceCents / 100}
-                prefix="¥"
-                decimals={2}
-                fontSize={14}
-                fontWeight="800"
-                color={COLORS.lightAccentWarm}
-              />
+              {displayedProduct.variants?.length ? (
+                <Text style={styles.productPrice}>{formatCatalogDisplayPrice(displayedProduct)}</Text>
+              ) : (
+                <NumberFlow
+                  value={displayedProduct.priceCents / 100}
+                  prefix="¥"
+                  decimals={2}
+                  fontSize={14}
+                  fontWeight="800"
+                  color={COLORS.lightAccentWarm}
+                />
+              )}
             </View>
           </View>
         </Pressable>
 
-        <AddToCartButton
-          product={product}
-          onAddToCart={onAddToCart}
-          primary
-          style={styles.addCartButton}
-        />
+        {productAvailable && (
+          <AddToCartButton
+            key={displayedProduct.id}
+            product={displayedProduct}
+            onAddToCart={onAddToCart}
+            primary
+            style={styles.addCartButton}
+          />
+        )}
       </View>
 
       <Text style={styles.disclaimer}>
@@ -575,7 +670,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.lightAccent,
   },
-  headerSpacer: { width: 64 },
+  favoriteButton: {
+    width: 64, minHeight: TOUCH_TARGET, alignItems: 'center', justifyContent: 'center',
+  },
+  favoriteText: { color: COLORS.lightTextPrimary, fontSize: 26 },
+  favoriteSelected: { color: COLORS.dangerText },
   title: {
     flex: 1,
     textAlign: 'center',
@@ -745,6 +844,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.lightTextSecondary,
   },
+  productPrice: { color: COLORS.lightAccentWarm, fontSize: 14, fontWeight: '800' },
   addCartButton: {
     minHeight: TOUCH_TARGET,
     borderRadius: 10,

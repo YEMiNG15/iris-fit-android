@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '../catalog/CatalogContext';
+import { formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
 import type { CartAddResult } from '../cart/CartContext';
 import AddToCartButton from '../components/AddToCartButton';
 import LensPreview from '../components/LensPreview';
+import ProductVariantOptions from '../components/ProductVariantOptions';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
 import { getLensById } from '../data/catalog';
@@ -14,9 +17,12 @@ type ProductDetailScreenProps = {
   product: Product;
   cartCount: number;
   backLabel: string;
+  favorite: boolean;
+  favoriteBusy: boolean;
+  onToggleFavorite: () => void;
   onBack: () => void;
   onTryOn: (product: Product) => void;
-  onAddToCart: (product: Product) => CartAddResult;
+  onAddToCart: (product: Product, variantId?: string) => CartAddResult;
   onOpenCart: () => void;
 };
 
@@ -24,12 +30,19 @@ export default function ProductDetailScreen({
   product,
   cartCount,
   backLabel,
+  favorite,
+  favoriteBusy,
+  onToggleFavorite,
   onBack,
   onTryOn,
   onAddToCart,
   onOpenCart,
 }: ProductDetailScreenProps) {
   const { lensesById, lensStates } = useCatalog();
+  const [selectedId, setSelectedId] = useState<string>();
+  const variants = product.variants ?? [];
+  const selectedVariant = variants.find((variant) => variant.id === selectedId && variant.available !== false);
+  const unitPrice = selectedVariant?.priceCents ?? (variants.length ? undefined : product.priceCents);
   const lens = getLensById(lensesById, product.lensId);
   const lensState = lensStates[product.lensId];
   const textureUri = lensState?.uri ?? null;
@@ -39,7 +52,6 @@ export default function ProductDetailScreen({
     { label: '着色直径', value: product.graphicDiameterMm },
   ];
   const secondarySpecs = [
-    { label: '包装规格', value: product.packSpec },
     { label: '总直径', value: product.diameterMm },
     { label: '含水量', value: product.waterContent },
     { label: '基弧', value: product.baseCurveMm },
@@ -123,16 +135,41 @@ export default function ProductDetailScreen({
             </Text>
             <Text style={styles.subtitle}>{product.subtitle}</Text>
             <View style={styles.priceWrap}>
-              <NumberFlow
-                value={product.priceCents / 100}
-                prefix="¥"
-                decimals={2}
-                fontSize={28}
-                fontWeight="800"
-                color={COLORS.darkAccent}
-              />
+              {unitPrice === undefined ? (
+                <Text style={styles.rangePrice}>{formatCatalogDisplayPrice(product)}</Text>
+              ) : (
+                <NumberFlow
+                  value={unitPrice / 100}
+                  prefix="¥"
+                  decimals={2}
+                  fontSize={28}
+                  fontWeight="800"
+                  color={COLORS.darkAccent}
+                />
+              )}
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={favorite ? `取消收藏 ${product.name}` : `收藏 ${product.name}`}
+              accessibilityState={{ selected: favorite, disabled: favoriteBusy }}
+              disabled={favoriteBusy}
+              onPress={onToggleFavorite}
+              style={[styles.favoriteButton, favorite && styles.favoriteSelected]}
+            >
+              <Text style={styles.favoriteLabel}>{favorite ? '♥ 已收藏' : '♡ 收藏款式'}</Text>
+            </Pressable>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>购买规格</Text>
+          {variants.length ? (
+            <ProductVariantOptions variants={variants} selectedId={selectedVariant?.id} onSelect={setSelectedId} />
+          ) : (
+            <View style={styles.specItem}>
+              <Text style={styles.specValue}>{product.packSpec}</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.card}>
@@ -179,6 +216,8 @@ export default function ProductDetailScreen({
         </Pressable>
         <AddToCartButton
           product={product}
+          variantId={selectedVariant?.id}
+          onSelectVariant={setSelectedId}
           onAddToCart={onAddToCart}
           style={styles.cartButton}
           primary
@@ -319,6 +358,27 @@ const styles = StyleSheet.create({
   priceWrap: {
     marginTop: 4,
   },
+  rangePrice: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.darkAccent,
+    textAlign: 'center',
+  },
+  favoriteButton: {
+    minHeight: LAYOUT.minTouchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginTop: 4,
+    borderRadius: LAYOUT.radiusPill,
+    borderWidth: 1,
+    borderColor: COLORS.darkCardBorder,
+    backgroundColor: COLORS.darkCardBg,
+  },
+  favoriteSelected: {
+    borderColor: COLORS.darkAccent,
+    backgroundColor: COLORS.darkAccentSurface,
+  },
+  favoriteLabel: { color: COLORS.darkAccent, fontSize: 14, fontWeight: '800' },
   card: {
     borderRadius: LAYOUT.radiusCard,
     backgroundColor: COLORS.lightCardBg,

@@ -3,6 +3,7 @@ import Animated, { FadeOutRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCart } from '../cart/CartContext';
+import { cartItemKey } from '../cart/cartLogic';
 import { MAX_ITEM_QUANTITY } from '../commerceRules';
 import { useCatalog } from '../catalog/CatalogContext';
 import LensPreview from '../components/LensPreview';
@@ -26,7 +27,7 @@ type CartScreenProps = {
 export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop, onCheckout }: CartScreenProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useAppReducedMotion();
-  const { catalog, lensStates, refreshing, refreshCatalog } = useCatalog();
+  const { catalog, productsById, lensStates, refreshing, refreshCatalog } = useCatalog();
   const {
     summary, hydrated, commerceStatus, retryCommerceStorage, incrementItem, decrementItem, removeItem, clearCart,
   } = useCart();
@@ -146,138 +147,150 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-        {summary.lines.map(({ product, quantity, subtotalCents }) => (
-          <Animated.View
-            key={product.id}
-            layout={layoutTransition}
-            exiting={exitAnimation}
-            style={styles.card}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`查看 ${product.name} 详情`}
-              pressAnimation={{ scale: 0.985, useSpring: true }}
-              onPress={() => onOpenProductDetail(product.id)}
-              style={styles.itemMain}
+        {summary.lines.map(({ product, quantity, subtotalCents, unitPriceCents, variantId, variant }) => {
+          const itemName = variant ? `${product.name} · ${variant.label}` : product.name;
+          const details = [...new Set([product.wearCycle, variant?.label, variant?.packSpec ?? product.packSpec])]
+            .filter(Boolean).join(' · ');
+          return (
+            <Animated.View
+              key={cartItemKey(product.id, variantId)}
+              layout={layoutTransition}
+              exiting={exitAnimation}
+              style={styles.card}
             >
-              <LensPreview
-                textureUri={lensStates[product.lensId]?.uri ?? null}
-                swatchHex={product.swatchHex}
-                ringHex={product.ringHex}
-                size={62}
-                surface="light"
-              />
-              <View style={styles.itemInfo}>
-                <Text style={styles.itemName}>{product.name}</Text>
-                <Text style={styles.itemMeta}>
-                  {product.wearCycle} · {product.packSpec} · 单价 {formatPriceCents(product.priceCents)}
-                </Text>
-                <View style={styles.subtotalRow}>
-                  <Text style={styles.subtotalLabel}>小计</Text>
-                  <NumberFlow
-                    value={subtotalCents / 100}
-                    prefix="¥"
-                    decimals={2}
-                    fontSize={16}
-                    fontWeight="800"
-                    color={COLORS.lightAccent}
-                  />
-                </View>
-              </View>
-            </Pressable>
-
-            <View style={styles.itemActions}>
-              <View style={styles.stepper}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`减少 ${product.name} 数量`}
-                  feedback={{ haptic: false }}
-                  pressAnimation={{ scale: 0.9, useSpring: true }}
-                  onPress={() => decrementItem(product.id)}
-                  style={styles.stepButton}
-                >
-                  <Text style={styles.stepSymbol}>-</Text>
-                </Pressable>
-                <View
-                  accessible
-                  accessibilityLabel={`${product.name} 数量 ${quantity}${quantity >= MAX_ITEM_QUANTITY ? '，已达上限' : ''}`}
-                  style={styles.quantityWrap}
-                >
-                  <NumberFlow
-                    value={quantity}
-                    fontSize={15}
-                    fontWeight="800"
-                    color={COLORS.lightTextPrimary}
-                  />
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={quantity >= MAX_ITEM_QUANTITY
-                    ? `${product.name}，已达 ${MAX_ITEM_QUANTITY} 件`
-                    : `增加 ${product.name} 数量`}
-                  disabled={quantity >= MAX_ITEM_QUANTITY}
-                  feedback={{ haptic: false }}
-                  pressAnimation={{ scale: 0.9, useSpring: true }}
-                  onPress={() => incrementItem(product.id)}
-                  style={[styles.stepButton, quantity >= MAX_ITEM_QUANTITY && styles.stepDisabled]}
-                >
-                  <Text style={styles.stepSymbol}>+</Text>
-                </Pressable>
-              </View>
-
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`试戴 ${product.name}`}
-                pressAnimation={{ scale: 0.94, useSpring: true }}
-                onPress={() => onTryOn(product)}
-                style={styles.tryOnButton}
+                accessibilityLabel={`查看 ${itemName} 详情`}
+                pressAnimation={{ scale: 0.985, useSpring: true }}
+                onPress={() => onOpenProductDetail(product.id)}
+                style={styles.itemMain}
               >
-                <Text style={styles.tryOnText}>试戴</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`移除 ${product.name}`}
-                pressAnimation={{ scale: 0.94, useSpring: true }}
-                onPress={() => removeItem(product.id)}
-                style={styles.removeButton}
-              >
-                <Text style={styles.removeText}>移除</Text>
-              </Pressable>
-            </View>
-          </Animated.View>
-        ))}
-
-        {catalog !== null && summary.unavailableItems.length > 0 && (
-          <View style={styles.unavailableSection}>
-            <Text style={styles.unavailableHeader}>以下款式已从云端下架</Text>
-            {summary.unavailableItems.map((item) => (
-              <Animated.View
-                key={`unavailable-${item.productId}`}
-                layout={layoutTransition}
-                exiting={exitAnimation}
-                style={styles.unavailableCard}
-              >
-                <View style={styles.unavailableInfo}>
-                  <View style={styles.unavailableBadge}>
-                    <Text style={styles.unavailableBadgeText}>已下架</Text>
-                  </View>
-                  <Text style={styles.unavailableId} numberOfLines={1}>
-                    款式编码：{item.productId}
+                <LensPreview
+                  textureUri={lensStates[product.lensId]?.uri ?? null}
+                  swatchHex={product.swatchHex}
+                  ringHex={product.ringHex}
+                  size={62}
+                  surface="light"
+                />
+                <View style={styles.itemInfo}>
+                  <Text style={styles.itemName}>{product.name}</Text>
+                  <Text style={styles.itemMeta}>
+                    {details} · 单价 {formatPriceCents(unitPriceCents)}
                   </Text>
-                  <Text style={styles.unavailableMeta}>原加购数量：{item.quantity} 件</Text>
+                  <View style={styles.subtotalRow}>
+                    <Text style={styles.subtotalLabel}>小计</Text>
+                    <NumberFlow
+                      value={subtotalCents / 100}
+                      prefix="¥"
+                      decimals={2}
+                      fontSize={16}
+                      fontWeight="800"
+                      color={COLORS.lightAccent}
+                    />
+                  </View>
                 </View>
+              </Pressable>
+
+              <View style={styles.itemActions}>
+                <View style={styles.stepper}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`减少 ${itemName} 数量`}
+                    feedback={{ haptic: false }}
+                    pressAnimation={{ scale: 0.9, useSpring: true }}
+                    onPress={() => decrementItem(product.id, variantId)}
+                    style={styles.stepButton}
+                  >
+                    <Text style={styles.stepSymbol}>-</Text>
+                  </Pressable>
+                  <View
+                    accessible
+                    accessibilityLabel={`${itemName} 数量 ${quantity}${quantity >= MAX_ITEM_QUANTITY ? '，已达上限' : ''}`}
+                    style={styles.quantityWrap}
+                  >
+                    <NumberFlow
+                      value={quantity}
+                      fontSize={15}
+                      fontWeight="800"
+                      color={COLORS.lightTextPrimary}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={quantity >= MAX_ITEM_QUANTITY
+                      ? `${itemName}，已达 ${MAX_ITEM_QUANTITY} 件`
+                      : `增加 ${itemName} 数量`}
+                    disabled={quantity >= MAX_ITEM_QUANTITY}
+                    feedback={{ haptic: false }}
+                    pressAnimation={{ scale: 0.9, useSpring: true }}
+                    onPress={() => incrementItem(product.id, variantId)}
+                    style={[styles.stepButton, quantity >= MAX_ITEM_QUANTITY && styles.stepDisabled]}
+                  >
+                    <Text style={styles.stepSymbol}>+</Text>
+                  </Pressable>
+                </View>
+
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`移除已下架商品 ${item.productId}`}
+                  accessibilityLabel={`试戴 ${product.name}`}
                   pressAnimation={{ scale: 0.94, useSpring: true }}
-                  onPress={() => removeItem(item.productId)}
-                  style={styles.unavailableRemoveButton}
+                  onPress={() => onTryOn(product)}
+                  style={styles.tryOnButton}
+                >
+                  <Text style={styles.tryOnText}>试戴</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除 ${itemName}`}
+                  pressAnimation={{ scale: 0.94, useSpring: true }}
+                  onPress={() => removeItem(product.id, variantId)}
+                  style={styles.removeButton}
                 >
                   <Text style={styles.removeText}>移除</Text>
                 </Pressable>
-              </Animated.View>
-            ))}
+              </View>
+            </Animated.View>
+          );
+        })}
+
+        {catalog !== null && summary.unavailableItems.length > 0 && (
+          <View style={styles.unavailableSection}>
+            <Text style={styles.unavailableHeader}>以下款式或规格暂不可购</Text>
+            {summary.unavailableItems.map((item) => {
+              const product = productsById[item.productId];
+              const variant = product?.variants?.find((option) => option.id === item.variantId);
+              const title = product?.name ?? item.productId;
+              const option = variant?.label ?? item.variantId;
+              const label = option ? `${title} · ${option}` : title;
+              return (
+                <Animated.View
+                  key={cartItemKey(item.productId, item.variantId)}
+                  layout={layoutTransition}
+                  exiting={exitAnimation}
+                  style={styles.unavailableCard}
+                >
+                  <View style={styles.unavailableInfo}>
+                    <View style={styles.unavailableBadge}>
+                      <Text style={styles.unavailableBadgeText}>暂不可购</Text>
+                    </View>
+                    <Text style={styles.unavailableId} numberOfLines={1}>
+                      {label}
+                    </Text>
+                    <Text style={styles.unavailableMeta}>原加购数量：{item.quantity} 件</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除暂不可购商品 ${label}`}
+                    pressAnimation={{ scale: 0.94, useSpring: true }}
+                    onPress={() => removeItem(item.productId, item.variantId)}
+                    style={styles.unavailableRemoveButton}
+                  >
+                    <Text style={styles.removeText}>移除</Text>
+                  </Pressable>
+                </Animated.View>
+              );
+            })}
           </View>
         )}
       </ScrollView>

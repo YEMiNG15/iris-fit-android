@@ -8,10 +8,12 @@ const {
   openCart,
   parseReturnPath,
   pushScreen,
+  restoreTryOn,
   selectCheckoutAddress,
   selectTab,
   startNavigation,
   updateFromScreen,
+  viewTryOnProduct,
 } = require('../src/navigation.ts');
 
 test('checkout and its receipt return to the exact cart that opened them', () => {
@@ -58,4 +60,23 @@ test('order list and detail return to the account without changing photo recover
   assert.equal(activeScreen(goBack(account)), 'shop');
   assert.deepEqual(getReturnPath(order), { tab: 'shop', screens: [] });
   assert.equal(parseReturnPath({ tab: 'account', screens: [] }, 'gray', 'cart', () => true), undefined);
+});
+
+test('favorites remains the return destination after comparison, cart, and viewing another lens', () => {
+  const favorites = pushScreen(startNavigation('account'), { screen: 'favorites' });
+  const tryOn = { screen: 'tryon', productId: 'gray', source: 'favorites', comparisonProductIds: ['gray', 'brown'] };
+  const compare = pushScreen(favorites, tryOn);
+  const path = parseReturnPath(getReturnPath(compare), 'gray', 'favorites', () => true);
+
+  assert.deepEqual(path, { tab: 'account', screens: [{ screen: 'favorites' }] });
+  assert.equal(activeScreen(goBack(restoreTryOn(tryOn, path))), 'favorites');
+  assert.equal(activeScreen(goBack(openCart(compare))), 'favorites');
+  assert.equal(activeScreen(goBack(viewTryOnProduct(compare, 'brown'))), 'favorites');
+
+  const detail = pushScreen(favorites, { screen: 'detail', productId: 'gray' });
+  const fromDetail = pushScreen(detail, { ...tryOn, source: 'detail' });
+  const anotherDetail = viewTryOnProduct(fromDetail, 'brown');
+  assert.deepEqual(getReturnPath(anotherDetail), {
+    tab: 'account', screens: [{ screen: 'favorites' }, { screen: 'detail', productId: 'brown' }],
+  });
 });

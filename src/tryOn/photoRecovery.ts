@@ -1,4 +1,5 @@
 import { parseReturnPath, restoreTryOn, type Navigation, type ReturnPath, type TryOnSource } from '../navigation';
+import { MAX_COMPARISON_PRODUCTS } from './photoComparison';
 import type { PhotoPickerOutcome } from './photoPickerResult';
 import type { PhotoInput } from './photoSession';
 
@@ -6,6 +7,8 @@ export type PendingTryOnContext = {
   productId: string;
   source: TryOnSource;
   returnPath?: ReturnPath;
+  comparisonProductIds?: readonly string[];
+  activeProductId?: string;
 };
 
 export function parsePendingTryOnContext(
@@ -13,11 +16,17 @@ export function parsePendingTryOnContext(
   hasProduct: (id: string) => boolean,
 ): PendingTryOnContext | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { productId, source, returnPath, lensId } = value as Record<string, unknown>;
+  const { productId, source, returnPath, lensId, comparisonProductIds, activeProductId } = value as Record<string, unknown>;
   if (typeof productId !== 'string' || !hasProduct(productId)) return null;
-  if (source === 'detail' || source === 'cart') {
+  if (source === 'detail' || source === 'cart' || source === 'favorites') {
     const path = parseReturnPath(returnPath, productId, source, hasProduct);
-    return { productId, source, returnPath: path };
+    const comparison = Array.isArray(comparisonProductIds) && comparisonProductIds.length <= MAX_COMPARISON_PRODUCTS
+      ? [...new Set(comparisonProductIds.filter((id): id is string => typeof id === 'string' && hasProduct(id)))]
+      : [];
+    const context: PendingTryOnContext = { productId, source, returnPath: path };
+    if (comparison.length > 0) context.comparisonProductIds = comparison;
+    if (typeof activeProductId === 'string' && comparison.includes(activeProductId)) context.activeProductId = activeProductId;
+    return context;
   }
   if (source === undefined && (lensId === 'gray' || lensId === 'brown')) {
     return { productId, source: 'detail' };
@@ -44,6 +53,8 @@ export function createPhotoRecovery(dependencies: RecoveryDependencies) {
       screen: 'tryon',
       productId: context.productId,
       source: context.source,
+      ...(context.comparisonProductIds && { comparisonProductIds: context.comparisonProductIds }),
+      ...(context.activeProductId && { activeProductId: context.activeProductId }),
       recoveredPhoto: outcome.status === 'selected' ? outcome.input : undefined,
       recoveryNotice: outcome.status === 'error' ? '无法恢复相册照片，请重新选图。' : undefined,
     }, context.returnPath));

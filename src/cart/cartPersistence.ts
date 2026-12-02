@@ -56,6 +56,7 @@ export function createCommercePersistence(storage: Storage) {
         orders: latest.orders,
         addresses: latest.addresses,
         defaultAddressId: latest.defaultAddressId,
+        favoriteProductIds: latest.favoriteProductIds,
       };
     }
     if (first !== null || second !== null) throw new Error('Commerce data could not be read');
@@ -72,7 +73,7 @@ export function createCommercePersistence(storage: Storage) {
     // so an interrupted write cannot delete the most recently committed data.
     const nextRevision = revision + 1;
     await storage.writeSlot(nextRevision % 2 === 0 ? 0 : 1, JSON.stringify({
-      version: 2,
+      version: 3,
       revision: nextRevision,
       ...snapshot,
     }));
