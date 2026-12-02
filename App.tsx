@@ -209,10 +209,11 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
 
   function confirmSignOut() {
     if (isCommerceSaving() || accountBusy) return;
-    Alert.alert('退出登录', '退出后将返回访客模式。此账号的本机地址与订单会保留。', [
+    const label = restorePending && !user ? '清除上次登录' : '退出登录';
+    Alert.alert(label, '将清除这台设备保存的登录信息。此账号的本机地址与订单会保留。', [
       { text: '取消', style: 'cancel' },
       {
-        text: '退出登录',
+        text: label,
         style: 'destructive',
         onPress: () => {
           void signOut().then((signedOut) => {

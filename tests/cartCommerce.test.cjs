@@ -13,7 +13,7 @@ const {
 } = require('../src/cart/cartCommerce.ts');
 const { serializeCart, summarizeCart } = require('../src/cart/cartLogic.ts');
 const { createCommercePersistence, getCommerceStorageFiles } = require('../src/cart/cartPersistence.ts');
-const { createCheckoutQuote, validateDeliveryAddress } = require('../src/orders/orderLogic.ts');
+const { createCheckoutQuote, normalizeNewProfileName, validateDeliveryAddress } = require('../src/orders/orderLogic.ts');
 
 const address = { id: 'original', recipient: '林小雨', phone: '+8613800138000', detail: '彩虹街 1 号' };
 const secondAddress = { recipient: '时安', phone: '5555-1234', detail: '海滨道路 2 号' };
@@ -210,6 +210,8 @@ test('address validation, editing and defaults do not change prior order deliver
   const placed = prepareOrder().snapshot;
   assert.ok(validateDeliveryAddress({ ...secondAddress, phone: '5555-ABC' }).phone);
   assert.ok(validateDeliveryAddress({ ...secondAddress, recipient: ' ' }).recipient);
+  assert.ok(validateDeliveryAddress({ ...secondAddress, recipient: '\u200b' }).recipient);
+  assert.ok(validateDeliveryAddress({ ...secondAddress, detail: '\u200b' }).detail);
   assert.ok(validateDeliveryAddress({ ...secondAddress, detail: '甲'.repeat(161) }).detail);
   assert.equal(prepareAddressSave(placed, { ...secondAddress, id: 'missing' }, createdAt), null);
   const added = prepareAddressSave(placed, { ...secondAddress, phone: ' +852 (5555) 1234 ', detail: '  海滨道路 2 号  ' }, createdAt);
@@ -224,6 +226,15 @@ test('address validation, editing and defaults do not change prior order deliver
   const removed = removeDeliveryAddress(edited.snapshot, added.address.id);
   assert.equal(removed.defaultAddressId, address.id);
   assert.equal(removeDeliveryAddress(removed, address.id).defaultAddressId, null);
+});
+
+test('new nicknames require visible single-line text while legacy nicknames remain readable', () => {
+  assert.equal(normalizeNewProfileName('\u200b'), null);
+  assert.equal(normalizeNewProfileName('小\u2028雨'), null);
+  assert.equal(normalizeNewProfileName(' '), '');
+  assert.equal(normalizeNewProfileName('  👩\u200d💻  '), '👩\u200d💻');
+  const legacy = parseCommerceSnapshot(JSON.stringify({ ...cart, profileName: '\u200b', version: 1, revision: 1 }));
+  assert.equal(legacy?.profileName, '\u200b');
 });
 
 test('signed-in checkout snapshots the username only when the local nickname is empty', () => {

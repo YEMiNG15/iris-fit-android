@@ -71,6 +71,14 @@ export function normalizeProfileName(name: string): string | null {
     : null;
 }
 
+const VISIBLE_TEXT = /[^\p{White_Space}\p{Cf}]/u;
+
+export function normalizeNewProfileName(name: string): string | null {
+  const normalized = normalizeProfileName(name);
+  if (normalized && (!VISIBLE_TEXT.test(normalized) || /[\u2028\u2029]/u.test(normalized))) return null;
+  return normalized;
+}
+
 const DELIVERY_PHONE = /^\+?\d{7,15}$/u;
 
 function normalizeDeliveryPhone(phone: string): string {
@@ -81,13 +89,15 @@ export function validateDeliveryAddress(input: DeliveryAddressInput) {
   const errors: Partial<Record<'recipient' | 'phone' | 'detail', string>> = {};
   const recipient = input.recipient.trim();
   const detail = input.detail.trim();
-  if (!recipient || recipient.length > MAX_DELIVERY_RECIPIENT_LENGTH || /[\u0000-\u001f\u007f]/u.test(recipient)) {
+  if (!VISIBLE_TEXT.test(recipient) || recipient.length > MAX_DELIVERY_RECIPIENT_LENGTH
+    || /[\u0000-\u001f\u007f\u2028\u2029]/u.test(recipient)) {
     errors.recipient = '请输入 1–30 个字符的收件人姓名。';
   }
   if (!DELIVERY_PHONE.test(normalizeDeliveryPhone(input.phone))) {
     errors.phone = '请输入 7–15 位数字的联系电话，可加国际区号。';
   }
-  if (!detail || detail.length > MAX_DELIVERY_DETAIL_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(detail)) {
+  if (!VISIBLE_TEXT.test(detail) || detail.length > MAX_DELIVERY_DETAIL_LENGTH
+    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(detail)) {
     errors.detail = '请输入 1–160 个字符的详细地址。';
   }
   return errors;

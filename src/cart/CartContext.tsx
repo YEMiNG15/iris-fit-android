@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { normalizeProfileName, type CheckoutQuote, type DeliveryAddress, type DeliveryAddressInput } from '../orders/orderLogic';
+import { normalizeNewProfileName, type CheckoutQuote, type DeliveryAddress, type DeliveryAddressInput } from '../orders/orderLogic';
 import type { Product } from '../types/catalog';
 import {
   EMPTY_COMMERCE_SNAPSHOT,
@@ -183,7 +183,7 @@ export function CartProvider({ children, productsById, catalogHydrated, accountI
   const canCommit = useCallback(() => commerceStatusRef.current === 'ready' && !committingRef.current, []);
 
   const saveProfileName = useCallback(async (name: string): Promise<boolean> => {
-    const profileName = normalizeProfileName(name);
+    const profileName = normalizeNewProfileName(name);
     if (profileName === null || !canCommit()) return false;
     const current = snapshotRef.current;
     if (profileName === current.profileName) return true;

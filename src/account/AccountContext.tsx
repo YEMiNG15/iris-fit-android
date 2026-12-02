@@ -148,18 +148,20 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const register = useCallback((username: string, password: string) => authenticate(username, password, true), [authenticate]);
 
   const signOut = useCallback(async () => {
-    if (!client || operation.current) return false;
-    const session = liveSession.current;
-    if (!session) return true;
+    if (!client || !endpoint || operation.current) return false;
 
     operation.current = true;
     setBusy(true);
     try {
+      const session = liveSession.current ?? parseStoredAccountSession(
+        await SecureStore.getItemAsync(SESSION_KEY, STORE_OPTIONS).catch(() => null),
+        endpoint,
+      );
       await SecureStore.deleteItemAsync(SESSION_KEY, STORE_OPTIONS);
       liveSession.current = null;
       setIdentity(GUEST);
       setRestorePending(false);
-      void client.revoke(session.accessToken);
+      if (session) void client.revoke(session.accessToken);
       return true;
     } catch {
       return false;

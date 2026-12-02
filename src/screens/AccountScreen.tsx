@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OrderButton, orderStyles } from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
-import { MAX_PROFILE_NAME_LENGTH, normalizeProfileName } from '../orders/orderLogic';
+import { MAX_PROFILE_NAME_LENGTH, normalizeNewProfileName } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
 
 type AccountScreenProps = {
@@ -67,7 +67,7 @@ export default function AccountScreen({
 
   async function saveNickname() {
     if (savingRef.current || accountBusy || storageStatus !== 'ready') return;
-    const nickname = normalizeProfileName(draft);
+    const nickname = normalizeNewProfileName(draft);
     if (nickname === null) {
       setFeedback('invalid');
       return;
@@ -109,6 +109,7 @@ export default function AccountScreen({
           <View style={[orderStyles.panel, styles.feedbackPanel]}>
             <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>暂时无法恢复上次登录。</Text>
             <OrderButton label="重试恢复登录" onPress={onRetrySession} disabled={accountDisabled} secondary />
+            <OrderButton label="清除上次登录" onPress={onSignOut} disabled={accountDisabled} secondary />
           </View>
         )}
         {storageStatus === 'loading' && accountStatus !== 'loading' && (
