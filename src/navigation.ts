@@ -9,7 +9,8 @@ export type TryOnSource = 'detail' | 'cart';
 export type ReturnPath = { tab: Exclude<AppTab, 'account'>; screens: readonly BrowseScreen[] };
 
 type OrderScreen =
-  | { screen: 'checkout'; quote: CheckoutQuote; excludedCount: number }
+  | { screen: 'checkout'; quote: CheckoutQuote; excludedCount: number; addressId: string | null }
+  | { screen: 'addresses'; mode: 'manage' | 'checkout' }
   | { screen: 'orders' }
   | { screen: 'order'; orderId: string; isNewOrder: boolean };
 
@@ -21,7 +22,7 @@ type TryOnScreen = {
   recoveryNotice?: string;
 };
 
-type StackScreen = BrowseScreen | TryOnScreen | OrderScreen;
+type StackScreen = BrowseScreen | TryOnScreen | OrderScreen | { screen: 'auth' };
 type Entry = StackScreen & { key: number };
 export type Navigation = { tab: AppTab; stack: readonly Entry[]; nextKey: number };
 
@@ -62,6 +63,15 @@ export function goBack(navigation: Navigation): Navigation {
     return { ...navigation, stack: navigation.stack.slice(0, -1) };
   }
   return navigation.tab === 'shop' ? navigation : selectTab(navigation, 'shop');
+}
+
+export function selectCheckoutAddress(navigation: Navigation, addressId: string): Navigation {
+  const picker = navigation.stack.at(-1);
+  const checkout = navigation.stack.at(-2);
+  if (picker?.screen !== 'addresses' || picker.mode !== 'checkout' || checkout?.screen !== 'checkout') {
+    return navigation;
+  }
+  return { ...navigation, stack: [...navigation.stack.slice(0, -2), { ...checkout, addressId }] };
 }
 
 export function openCart(navigation: Navigation): Navigation {

@@ -10,12 +10,18 @@ import {
   type ReactNode,
 } from 'react';
 
-import { normalizeProfileName, type CheckoutQuote, type SimulatedOrder } from '../orders/orderLogic';
+import { normalizeProfileName, type CheckoutQuote, type DeliveryAddress, type DeliveryAddressInput } from '../orders/orderLogic';
 import type { Product } from '../types/catalog';
 import {
   EMPTY_COMMERCE_SNAPSHOT,
+  cancelOrder,
+  changeDefaultDeliveryAddress,
+  prepareAddressSave,
   prepareSimulatedCheckout,
+  prepareSimulatedReorder,
+  removeDeliveryAddress,
   type CommerceSnapshot,
+  type ReorderSimulatedOrderResult,
   type SubmitSimulatedOrderResult,
 } from './cartCommerce';
 import {
@@ -45,15 +51,22 @@ type CartContextValue = CommerceSnapshot & {
   clearCart: () => void;
   retryCommerceStorage: () => void;
   saveProfileName: (name: string) => Promise<boolean>;
-  submitSimulatedOrder: (quote: CheckoutQuote) => Promise<SubmitSimulatedOrderResult>;
+  saveAddress: (input: DeliveryAddressInput) => Promise<DeliveryAddress | null>;
+  removeAddress: (id: string) => Promise<boolean>;
+  setDefaultAddress: (id: string) => Promise<boolean>;
+  cancelSimulatedOrder: (id: string) => Promise<boolean>;
+  reorderSimulatedOrder: (id: string) => Promise<ReorderSimulatedOrderResult>;
+  submitSimulatedOrder: (quote: CheckoutQuote, addressId: string) => Promise<SubmitSimulatedOrderResult>;
 };
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-export function CartProvider({ children, productsById, catalogHydrated }: {
+export function CartProvider({ children, productsById, catalogHydrated, accountId, accountName = '' }: {
   children: ReactNode;
   productsById: Readonly<Record<string, Product>>;
   catalogHydrated: boolean;
+  accountId?: string;
+  accountName?: string;
 }) {
   const [snapshot, setSnapshot] = useState(EMPTY_COMMERCE_SNAPSHOT);
   const [commerceStatus, setCommerceStatus] = useState<CommerceStatus>('loading');
@@ -64,7 +77,7 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
   const productsByIdRef = useRef(productsById);
   const catalogHydratedRef = useRef(catalogHydrated);
   const committingRef = useRef(false);
-  const storage = useMemo(() => createCartStorage(), []);
+  const storage = useMemo(() => createCartStorage(accountId), [accountId]);
   const isCommerceSaving = useCallback(() => committingRef.current, []);
 
   productsByIdRef.current = productsById;
@@ -151,7 +164,7 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
     applyMutation(() => clearCartItems());
   }, [applyMutation]);
 
-  // The same lock covers all changes until both the cart and order are on disk.
+  // Publish durable changes only after the complete commerce snapshot is stored.
   const commit = useCallback(async (next: CommerceSnapshot): Promise<boolean> => {
     committingRef.current = true;
     setCommerceSaving(true);
@@ -167,24 +180,68 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
     }
   }, [publish, storage]);
 
+  const canCommit = useCallback(() => commerceStatusRef.current === 'ready' && !committingRef.current, []);
+
   const saveProfileName = useCallback(async (name: string): Promise<boolean> => {
     const profileName = normalizeProfileName(name);
-    if (profileName === null || commerceStatusRef.current !== 'ready' || committingRef.current) return false;
+    if (profileName === null || !canCommit()) return false;
     const current = snapshotRef.current;
     if (profileName === current.profileName) return true;
     return commit({ ...current, profileName });
-  }, [commit]);
+  }, [canCommit, commit]);
 
-  const submitSimulatedOrder = useCallback(async (quote: CheckoutQuote): Promise<SubmitSimulatedOrderResult> => {
+  const saveAddress = useCallback(async (input: DeliveryAddressInput): Promise<DeliveryAddress | null> => {
+    if (!canCommit()) return null;
+    const current = snapshotRef.current;
+    const prepared = prepareAddressSave(current, input, Date.now());
+    if (!prepared) return null;
+    if (prepared.snapshot !== current && !(await commit(prepared.snapshot))) return null;
+    return prepared.address;
+  }, [canCommit, commit]);
+
+  const removeAddress = useCallback(async (id: string): Promise<boolean> => {
+    if (!canCommit()) return false;
+    const next = removeDeliveryAddress(snapshotRef.current, id);
+    return next !== null && await commit(next);
+  }, [canCommit, commit]);
+
+  const setDefaultAddress = useCallback(async (id: string): Promise<boolean> => {
+    if (!canCommit()) return false;
+    const current = snapshotRef.current;
+    const next = changeDefaultDeliveryAddress(current, id);
+    return next !== null && (next === current || await commit(next));
+  }, [canCommit, commit]);
+
+  const cancelSimulatedOrder = useCallback(async (id: string): Promise<boolean> => {
+    if (!canCommit()) return false;
+    const current = snapshotRef.current;
+    const next = cancelOrder(current, id, Date.now());
+    return next !== null && (next === current || await commit(next));
+  }, [canCommit, commit]);
+
+  const reorderSimulatedOrder = useCallback(async (id: string): Promise<ReorderSimulatedOrderResult> => {
+    if (committingRef.current) return { status: 'busy' };
+    const products = productsByIdRef.current;
+    if (!canCommit() || !catalogHydratedRef.current || Object.keys(products).length === 0) {
+      return { status: 'unavailable' };
+    }
+    const prepared = prepareSimulatedReorder(snapshotRef.current, id, products);
+    if (prepared.status === 'missing') return { status: 'unavailable' };
+    if (prepared.status === 'empty') return prepared;
+    if (!(await commit(prepared.snapshot))) return { status: 'save-failed' };
+    return { status: 'added', addedQuantity: prepared.addedQuantity, skippedQuantity: prepared.skippedQuantity };
+  }, [canCommit, commit]);
+
+  const submitSimulatedOrder = useCallback(async (quote: CheckoutQuote, addressId: string): Promise<SubmitSimulatedOrderResult> => {
     if (committingRef.current) return { status: 'busy' };
     if (commerceStatusRef.current !== 'ready' || !catalogHydratedRef.current) return { status: 'unavailable' };
     const current = snapshotRef.current;
     const latestSummary = summarizeCart(current.items, productsByIdRef.current);
-    const prepared = prepareSimulatedCheckout(current, latestSummary, quote, Date.now());
+    const prepared = prepareSimulatedCheckout(current, latestSummary, quote, Date.now(), addressId, accountName);
     if (prepared.status !== 'prepared') return prepared;
     const saved = await commit(prepared.snapshot);
     return saved ? { status: 'placed', order: prepared.order } : { status: 'save-failed' };
-  }, [commit]);
+  }, [accountName, commit]);
 
   const summary = useMemo(() => summarizeCart(snapshot.items, productsById), [snapshot.items, productsById]);
   const hydrated = commerceStatus === 'ready' && catalogHydrated;
@@ -203,10 +260,16 @@ export function CartProvider({ children, productsById, catalogHydrated }: {
     clearCart,
     retryCommerceStorage,
     saveProfileName,
+    saveAddress,
+    removeAddress,
+    setDefaultAddress,
+    cancelSimulatedOrder,
+    reorderSimulatedOrder,
     submitSimulatedOrder,
   }), [
     snapshot, summary, hydrated, commerceStatus, commerceSaving, isCommerceSaving, addItem, incrementItem,
-    decrementItem, removeItem, clearCart, retryCommerceStorage, saveProfileName, submitSimulatedOrder,
+    decrementItem, removeItem, clearCart, retryCommerceStorage, saveProfileName, saveAddress, removeAddress,
+    setDefaultAddress, cancelSimulatedOrder, reorderSimulatedOrder, submitSimulatedOrder,
   ]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

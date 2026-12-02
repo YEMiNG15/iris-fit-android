@@ -8,6 +8,22 @@ import {
 
 type Slot = 0 | 1;
 
+export function getCommerceStorageFiles(accountId?: string): {
+  slots: readonly [string, string];
+  legacy: string | null;
+} {
+  if (accountId === undefined) {
+    return {
+      slots: ['irisfit-commerce-0.json', 'irisfit-commerce-1.json'],
+      legacy: 'irisfit-cart.json',
+    };
+  }
+  const namespace = accountId.replace(/[^a-zA-Z0-9-]/g, character =>
+    `_${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const prefix = `irisfit-account-${namespace}-commerce`;
+  return { slots: [`${prefix}-0.json`, `${prefix}-1.json`], legacy: null };
+}
+
 type Storage = {
   readSlot: (slot: Slot) => Promise<string | null>;
   readLegacyCart: () => Promise<string | null>;
@@ -18,6 +34,7 @@ export function createCommercePersistence(storage: Storage) {
   let revision = 0;
   let queued: CommerceSnapshot | null = null;
   let flushing: Promise<void> | null = null;
+  let committing: Promise<void> | null = null;
   let loading: Promise<CommerceSnapshot> | null = null;
 
   async function readSnapshot(): Promise<CommerceSnapshot> {
@@ -33,7 +50,13 @@ export function createCommercePersistence(storage: Storage) {
 
     if (latest) {
       revision = latest.revision;
-      return { items: latest.items, profileName: latest.profileName, orders: latest.orders };
+      return {
+        items: latest.items,
+        profileName: latest.profileName,
+        orders: latest.orders,
+        addresses: latest.addresses,
+        defaultAddressId: latest.defaultAddressId,
+      };
     }
     if (first !== null || second !== null) throw new Error('Commerce data could not be read');
 
@@ -49,7 +72,7 @@ export function createCommercePersistence(storage: Storage) {
     // so an interrupted write cannot delete the most recently committed data.
     const nextRevision = revision + 1;
     await storage.writeSlot(nextRevision % 2 === 0 ? 0 : 1, JSON.stringify({
-      version: 1,
+      version: 2,
       revision: nextRevision,
       ...snapshot,
     }));
@@ -69,7 +92,11 @@ export function createCommercePersistence(storage: Storage) {
 
   return {
     load() {
-      loading ??= readSnapshot().finally(() => { loading = null; });
+      loading ??= (async () => {
+        if (committing) await committing.catch(() => {});
+        if (flushing) await flushing;
+        return readSnapshot();
+      })().finally(() => { loading = null; });
       return loading;
     },
     enqueueCartUpdate(snapshot: CommerceSnapshot) {
@@ -77,10 +104,17 @@ export function createCommercePersistence(storage: Storage) {
       if (flushing) return;
       flushing = flushCartUpdates();
     },
-    async commit(snapshot: CommerceSnapshot) {
-      // The provider holds the mutation lock until this write settles.
-      if (flushing) await flushing;
-      await persist(snapshot);
+    commit(snapshot: CommerceSnapshot) {
+      const previousCommit = committing;
+      const write = (async () => {
+        if (previousCommit) await previousCommit.catch(() => {});
+        if (flushing) await flushing;
+        await persist(snapshot);
+      })();
+      committing = write;
+      return write.finally(() => {
+        if (committing === write) committing = null;
+      });
     },
   };
 }

@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View } from 'react-native';
+import type { ComponentRef, Ref } from 'react';
+import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { formatPriceCents } from '../data/catalog';
-import type { CheckoutQuote } from '../orders/orderLogic';
+import type { CheckoutQuote, DeliveryAddress } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
 import { Pressable } from './pressable';
 
@@ -73,16 +74,43 @@ export function OrderLines({ lines }: { lines: CheckoutQuote['lines'] }) {
   );
 }
 
-const orderDateFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
 export function formatOrderDate(timestamp: number) {
-  return orderDateFormatter.format(timestamp);
+  const date = new Date(timestamp);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${hours}:${minutes}`;
+}
+
+export function OrderAddress({ address }: { address: DeliveryAddress }) {
+  return (
+    <View style={orderStyles.addressCopy}>
+      <View style={orderStyles.addressContact}>
+        <Text style={[orderStyles.lineName, orderStyles.addressName]}>{address.recipient}</Text>
+        <Text style={orderStyles.supporting}>{address.phone}</Text>
+      </View>
+      <Text style={orderStyles.supporting}>{address.detail}</Text>
+    </View>
+  );
+}
+
+export function OrderInput({ label, error, inputRef, style, ...props }: TextInputProps & {
+  label: string;
+  error?: string;
+  inputRef?: Ref<ComponentRef<typeof TextInput>>;
+}) {
+  return (
+    <View style={orderStyles.field}>
+      <Text style={orderStyles.lineName}>{label}</Text>
+      <TextInput
+        ref={inputRef}
+        accessibilityLabel={label}
+        placeholderTextColor={COLORS.lightTextSecondary}
+        {...props}
+        style={[orderStyles.input, props.multiline && orderStyles.multilineInput, error && orderStyles.inputError, style]}
+      />
+      {error && <Text accessibilityLiveRegion="polite" style={orderStyles.feedback}>{error}</Text>}
+    </View>
+  );
 }
 
 export const orderStyles = StyleSheet.create({
@@ -140,6 +168,39 @@ export const orderStyles = StyleSheet.create({
     borderRadius: LAYOUT.radiusCard,
     backgroundColor: COLORS.lightCardBg,
     overflow: 'hidden',
+  },
+  field: {
+    gap: 6,
+  },
+  input: {
+    minHeight: LAYOUT.minTouchTarget,
+    borderWidth: 1,
+    borderColor: COLORS.lightCardBorder,
+    borderRadius: LAYOUT.radiusButton,
+    backgroundColor: COLORS.lightCardBg,
+    color: COLORS.lightTextPrimary,
+    fontSize: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  multilineInput: {
+    minHeight: 96,
+    textAlignVertical: 'top',
+  },
+  inputError: {
+    borderColor: COLORS.dangerText,
+  },
+  addressCopy: {
+    gap: 6,
+  },
+  addressContact: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  addressName: {
+    flexShrink: 1,
   },
   line: {
     flexDirection: 'row',

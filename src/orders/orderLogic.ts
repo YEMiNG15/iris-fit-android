@@ -2,6 +2,17 @@ import type { CartSummary } from '../cart/cartLogic';
 import { MAX_CART_TOTAL_CENTS, MAX_ITEM_QUANTITY } from '../commerceRules';
 
 export const MAX_PROFILE_NAME_LENGTH = 24;
+export const MAX_DELIVERY_RECIPIENT_LENGTH = 30;
+export const MAX_DELIVERY_DETAIL_LENGTH = 160;
+
+export type DeliveryAddress = {
+  readonly id: string;
+  readonly recipient: string;
+  readonly phone: string;
+  readonly detail: string;
+};
+
+export type DeliveryAddressInput = Omit<DeliveryAddress, 'id'> & { readonly id?: string };
 
 export type OrderLine = {
   readonly productId: string;
@@ -21,6 +32,8 @@ export type SimulatedOrder = CheckoutQuote & {
   readonly id: string;
   readonly createdAt: number;
   readonly profileName: string;
+  readonly deliveryAddress?: DeliveryAddress;
+  readonly cancelledAt?: number;
 };
 
 export function createCheckoutQuote(summary: CartSummary): CheckoutQuote {
@@ -58,8 +71,54 @@ export function normalizeProfileName(name: string): string | null {
     : null;
 }
 
+const DELIVERY_PHONE = /^\+?\d{7,15}$/u;
+
+function normalizeDeliveryPhone(phone: string): string {
+  return phone.trim().replace(/[ ()-]/gu, '');
+}
+
+export function validateDeliveryAddress(input: DeliveryAddressInput) {
+  const errors: Partial<Record<'recipient' | 'phone' | 'detail', string>> = {};
+  const recipient = input.recipient.trim();
+  const detail = input.detail.trim();
+  if (!recipient || recipient.length > MAX_DELIVERY_RECIPIENT_LENGTH || /[\u0000-\u001f\u007f]/u.test(recipient)) {
+    errors.recipient = '请输入 1–30 个字符的收件人姓名。';
+  }
+  if (!DELIVERY_PHONE.test(normalizeDeliveryPhone(input.phone))) {
+    errors.phone = '请输入 7–15 位数字的联系电话，可加国际区号。';
+  }
+  if (!detail || detail.length > MAX_DELIVERY_DETAIL_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(detail)) {
+    errors.detail = '请输入 1–160 个字符的详细地址。';
+  }
+  return errors;
+}
+
+export function normalizeDeliveryAddress(input: DeliveryAddressInput, id: string): DeliveryAddress | null {
+  if (Object.keys(validateDeliveryAddress(input)).length > 0) return null;
+  return {
+    id,
+    recipient: input.recipient.trim(),
+    phone: normalizeDeliveryPhone(input.phone),
+    detail: input.detail.trim(),
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isDeliveryAddress(value: unknown): value is DeliveryAddress {
+  if (!isRecord(value)) return false;
+  const { id, recipient, phone, detail } = value;
+  return typeof id === 'string' && id.length > 0 && id === id.trim()
+    && typeof recipient === 'string' && recipient === recipient.trim()
+    && typeof phone === 'string' && DELIVERY_PHONE.test(phone)
+    && typeof detail === 'string' && detail === detail.trim()
+    && Object.keys(validateDeliveryAddress({ recipient, phone, detail })).length === 0;
+}
+
+function isOrderTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
 }
 
 function isOrderLine(value: unknown): value is OrderLine {
@@ -76,8 +135,9 @@ function isOrderLine(value: unknown): value is OrderLine {
 export function isSimulatedOrder(value: unknown): value is SimulatedOrder {
   if (!isRecord(value)) return false;
   if (typeof value.id !== 'string' || value.id.length === 0
-    || typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt)
-    || value.createdAt < 0 || value.createdAt > 8.64e15
+    || !isOrderTimestamp(value.createdAt)
+    || (value.cancelledAt !== undefined && (!isOrderTimestamp(value.cancelledAt) || value.cancelledAt < value.createdAt))
+    || (value.deliveryAddress !== undefined && !isDeliveryAddress(value.deliveryAddress))
     || typeof value.profileName !== 'string' || normalizeProfileName(value.profileName) !== value.profileName
     || !Array.isArray(value.lines) || value.lines.length === 0 || !value.lines.every(isOrderLine)) {
     return false;

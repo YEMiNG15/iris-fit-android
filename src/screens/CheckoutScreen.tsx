@@ -1,22 +1,24 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { OrderButton, OrderLines, OrderScreenHeader, orderStyles } from '../components/OrderScreenParts';
+import { OrderAddress, OrderButton, OrderLines, OrderScreenHeader, orderStyles } from '../components/OrderScreenParts';
 import { formatPriceCents } from '../data/catalog';
-import type { CheckoutQuote } from '../orders/orderLogic';
+import type { CheckoutQuote, DeliveryAddress } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
 
 type CheckoutScreenProps = {
   quote: CheckoutQuote;
   excludedCount: number;
   profileName: string;
+  address: DeliveryAddress | null;
   busy: boolean;
   notice: string | null;
   onBack: () => void;
   onConfirm: () => void;
+  onOpenAddresses: () => void;
 };
 
 export default function CheckoutScreen({
-  quote, excludedCount, profileName, busy, notice, onBack, onConfirm,
+  quote, excludedCount, profileName, address, busy, notice, onBack, onConfirm, onOpenAddresses,
 }: CheckoutScreenProps) {
   const empty = quote.lines.length === 0;
 
@@ -27,7 +29,20 @@ export default function CheckoutScreen({
         <View style={styles.identity}>
           <Text style={styles.identityLabel}>下单身份</Text>
           <Text style={styles.identityName}>{profileName || '访客'}</Text>
-          <Text style={styles.identityDescription}>模拟订单仅保存在本机，金额仅供演示。</Text>
+          <Text style={styles.identityDescription}>模拟订单只在本机记录，可使用测试地址。</Text>
+        </View>
+
+        <View style={[orderStyles.panel, styles.shipping]}>
+          <Text accessibilityRole="header" style={orderStyles.heading}>收货地址</Text>
+          {address ? <OrderAddress address={address} /> : (
+            <Text style={orderStyles.supporting}>请先选择收货地址。</Text>
+          )}
+          <OrderButton
+            label={address ? '更换收货地址' : '选择收货地址'}
+            onPress={onOpenAddresses}
+            disabled={busy}
+            secondary
+          />
         </View>
 
         <Text accessibilityRole="header" style={orderStyles.heading}>商品明细</Text>
@@ -51,7 +66,7 @@ export default function CheckoutScreen({
         </View>
         <OrderButton
           label={busy ? '正在保存订单…' : '确认模拟下单'}
-          disabled={empty}
+          disabled={empty || address === null}
           busy={busy}
           onPress={onConfirm}
         />
@@ -89,6 +104,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.lightCardBg,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.lightCardBorder,
+  },
+  shipping: {
+    padding: 16,
+    gap: 12,
   },
   totalRow: {
     flexDirection: 'row',

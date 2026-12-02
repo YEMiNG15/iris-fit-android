@@ -1,21 +1,24 @@
 import { File, Paths } from 'expo-file-system';
 
-import { createCommercePersistence } from './cartPersistence';
+import { createCommercePersistence, getCommerceStorageFiles } from './cartPersistence';
 
-const LEGACY_CART_FILE = 'irisfit-cart.json';
-const COMMERCE_FILES = ['irisfit-commerce-0.json', 'irisfit-commerce-1.json'] as const;
+const commerceStores = new Map<string | undefined, ReturnType<typeof createCommercePersistence>>();
 
 async function readFile(name: string): Promise<string | null> {
   const file = new File(Paths.document, name);
   return file.exists ? file.text() : null;
 }
 
-export function createCartStorage() {
-  return createCommercePersistence({
-    readSlot: slot => readFile(COMMERCE_FILES[slot]),
-    readLegacyCart: () => readFile(LEGACY_CART_FILE),
+export function createCartStorage(accountId?: string) {
+  const saved = commerceStores.get(accountId);
+  if (saved) return saved;
+
+  const { slots, legacy } = getCommerceStorageFiles(accountId);
+  const storage = createCommercePersistence({
+    readSlot: slot => readFile(slots[slot]),
+    readLegacyCart: () => legacy === null ? Promise.resolve(null) : readFile(legacy),
     async writeSlot(slot, contents) {
-      const name = COMMERCE_FILES[slot];
+      const name = slots[slot];
       const temporary = new File(Paths.document, `${name}.tmp`);
       const target = new File(Paths.document, name);
       try {
@@ -36,4 +39,6 @@ export function createCartStorage() {
       }
     },
   });
+  commerceStores.set(accountId, storage);
+  return storage;
 }

@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,10 +14,22 @@ type AccountScreenProps = {
   onRetry: () => void;
   onSaveProfileName: (name: string) => Promise<boolean>;
   onOpenOrders: () => void;
+  user: { id: string; username: string } | null;
+  accountStatus: 'loading' | 'guest' | 'signed-in';
+  accountBusy: boolean;
+  restorePending: boolean;
+  onRetrySession: () => void;
+  onOpenAuth: () => void;
+  onSignOut: () => void;
+  addressCount: number;
+  onOpenAddresses: () => void;
+  active: boolean;
 };
 
 export default function AccountScreen({
   profileName, orderCount, storageStatus, onRetry, onSaveProfileName, onOpenOrders,
+  user, accountStatus, accountBusy, restorePending, onRetrySession, onOpenAuth,
+  onSignOut, addressCount, onOpenAddresses, active,
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
@@ -27,6 +39,17 @@ export default function AccountScreen({
   const savingRef = useRef(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const dockPadding = Math.max(LAYOUT.floatingDockClearance, LAYOUT.floatingDockHeight + insets.bottom + 24);
+  const name = profileName || user?.username || '访客';
+  const identity = user ? (profileName ? `账号 ${user.username}` : '已登录') : (profileName ? '访客身份' : null);
+  const accountDisabled = accountBusy || accountStatus === 'loading' || saving;
+
+  useEffect(() => {
+    if (!active && !saving) {
+      setEditing(false);
+      setDraft('');
+      setFeedback(null);
+    }
+  }, [active, saving]);
 
   function beginEditing() {
     setDraft(profileName);
@@ -43,7 +66,7 @@ export default function AccountScreen({
   }
 
   async function saveNickname() {
-    if (savingRef.current || storageStatus !== 'ready') return;
+    if (savingRef.current || accountBusy || storageStatus !== 'ready') return;
     const nickname = normalizeProfileName(draft);
     if (nickname === null) {
       setFeedback('invalid');
@@ -79,7 +102,16 @@ export default function AccountScreen({
         contentContainerStyle={[orderStyles.content, { paddingBottom: dockPadding }]}
         keyboardShouldPersistTaps="handled"
       >
-        {storageStatus === 'loading' && (
+        {accountStatus === 'loading' && (
+          <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>正在恢复登录状态…</Text>
+        )}
+        {restorePending && accountStatus !== 'loading' && (
+          <View style={[orderStyles.panel, styles.feedbackPanel]}>
+            <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>暂时无法恢复上次登录。</Text>
+            <OrderButton label="重试恢复登录" onPress={onRetrySession} disabled={accountDisabled} secondary />
+          </View>
+        )}
+        {storageStatus === 'loading' && accountStatus !== 'loading' && (
           <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>正在读取本机资料…</Text>
         )}
         {storageStatus === 'error' && (
@@ -88,7 +120,7 @@ export default function AccountScreen({
             <OrderButton label="重新读取" onPress={onRetry} />
           </View>
         )}
-        {storageStatus === 'ready' && (
+        {accountStatus !== 'loading' && (
           <>
             <View style={styles.identity}>
               {editing ? (
@@ -110,7 +142,9 @@ export default function AccountScreen({
                     style={styles.input}
                     value={draft}
                   />
-                  <Text style={styles.identityNote}>留空即可恢复访客身份。</Text>
+                  <Text style={styles.identityNote}>
+                    {user ? '留空时显示用户名。' : '留空时显示访客。'}
+                  </Text>
                   {feedback === 'failed' && (
                     <Text accessibilityLiveRegion="polite" style={styles.identityNote}>
                       昵称保存失败，请重试。
@@ -148,15 +182,28 @@ export default function AccountScreen({
                 <>
                   <View style={styles.identityRow}>
                     <View importantForAccessibility="no-hide-descendants" style={styles.avatar}>
-                      <Text style={styles.initial}>{Array.from(profileName)[0] ?? '访'}</Text>
+                      <Text style={styles.initial}>{Array.from(name)[0]}</Text>
                     </View>
-                    <Text accessibilityRole="header" style={styles.nickname}>
-                      {profileName || '访客'}
-                    </Text>
+                    <View style={styles.identityName}>
+                      <Text accessibilityRole="header" style={styles.nickname}>{name}</Text>
+                      {identity && <Text style={styles.identityNote}>{identity}</Text>}
+                    </View>
                   </View>
-                  <Pressable accessibilityRole="button" onPress={beginEditing} style={styles.editButton}>
-                    <Text style={styles.editLabel}>{profileName ? '编辑昵称' : '设置昵称'}</Text>
-                  </Pressable>
+                  <View style={styles.formActions}>
+                    {storageStatus === 'ready' && (
+                      <Pressable accessibilityRole="button" onPress={beginEditing} disabled={accountDisabled} style={styles.editButton}>
+                        <Text style={styles.editLabel}>{profileName ? '编辑昵称' : '设置昵称'}</Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      accessibilityRole="button" onPress={user ? onSignOut : onOpenAuth}
+                      disabled={accountDisabled} style={[styles.editButton, !user && styles.authButton]}
+                    >
+                      <Text style={[styles.editLabel, !user && styles.authLabel]}>
+                        {accountBusy ? '正在处理…' : user ? '退出登录' : '登录或注册'}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </>
               )}
             </View>
@@ -164,30 +211,49 @@ export default function AccountScreen({
               <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>昵称已保存</Text>
             )}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`我的订单，共 ${orderCount} 笔`}
-              accessibilityState={{ disabled: saving }}
-              disabled={saving}
-              onPress={() => {
-                Keyboard.dismiss();
-                onOpenOrders();
-              }}
-              style={[orderStyles.panel, styles.ordersRow, saving && orderStyles.disabled]}
-            >
-              <View style={styles.ordersCopy}>
-                <Text style={orderStyles.heading}>我的订单</Text>
+            {storageStatus === 'ready' && !editing && (
+              <>
+                <View style={orderStyles.panel}>
+                  <AccountRow
+                    title="我的订单" detail={orderCount > 0 ? `${orderCount} 笔模拟订单` : '暂无订单'}
+                    disabled={accountDisabled} onPress={onOpenOrders}
+                  />
+                  <View style={styles.menuDivider} />
+                  <AccountRow
+                    title="收货地址" detail={addressCount > 0 ? `${addressCount} 条常用地址` : '添加可用于模拟下单的地址'}
+                    disabled={accountDisabled} onPress={onOpenAddresses}
+                  />
+                </View>
                 <Text style={orderStyles.supporting}>
-                  {orderCount > 0 ? `${orderCount} 笔模拟订单` : '暂无订单'}
+                  {user ? '昵称、地址与订单保存在本机，并与当前账号关联。' : '访客的昵称、地址和订单保存在本机。'}
                 </Text>
-              </View>
-              <Text importantForAccessibility="no" style={styles.chevron}>›</Text>
-            </Pressable>
-            <Text style={orderStyles.supporting}>昵称和模拟订单仅保存在这台设备。</Text>
+              </>
+            )}
           </>
         )}
       </ScrollView>
     </View>
+  );
+}
+
+function AccountRow({ title, detail, disabled, onPress }: {
+  title: string;
+  detail: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button" accessibilityLabel={`${title}，${detail}`}
+      accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={[styles.ordersRow, disabled && orderStyles.disabled]}
+    >
+      <View style={styles.ordersCopy}>
+        <Text style={orderStyles.heading}>{title}</Text>
+        <Text style={orderStyles.supporting}>{detail}</Text>
+      </View>
+      <Text importantForAccessibility="no" style={styles.chevron}>›</Text>
+    </Pressable>
   );
 }
 
@@ -213,6 +279,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
+  },
+  identityName: {
+    flex: 1,
+    gap: 3,
   },
   avatar: {
     minWidth: 56,
@@ -253,6 +323,12 @@ const styles = StyleSheet.create({
     color: COLORS.darkAccent,
     fontSize: 15,
     fontWeight: '800',
+  },
+  authButton: {
+    backgroundColor: COLORS.darkAccent,
+  },
+  authLabel: {
+    color: COLORS.darkStageBg,
   },
   input: {
     minHeight: LAYOUT.minTouchTarget,
@@ -295,6 +371,11 @@ const styles = StyleSheet.create({
   ordersCopy: {
     flex: 1,
     gap: 4,
+  },
+  menuDivider: {
+    marginHorizontal: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.lightCardBorder,
   },
   chevron: {
     color: COLORS.lightAccentWarm,

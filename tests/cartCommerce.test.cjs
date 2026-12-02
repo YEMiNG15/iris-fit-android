@@ -1,11 +1,22 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { parseCommerceSnapshot, prepareSimulatedCheckout } = require('../src/cart/cartCommerce.ts');
+const {
+  EMPTY_COMMERCE_SNAPSHOT,
+  cancelOrder,
+  changeDefaultDeliveryAddress,
+  parseCommerceSnapshot,
+  prepareAddressSave,
+  prepareSimulatedCheckout,
+  prepareSimulatedReorder,
+  removeDeliveryAddress,
+} = require('../src/cart/cartCommerce.ts');
 const { serializeCart, summarizeCart } = require('../src/cart/cartLogic.ts');
-const { createCommercePersistence } = require('../src/cart/cartPersistence.ts');
-const { createCheckoutQuote } = require('../src/orders/orderLogic.ts');
+const { createCommercePersistence, getCommerceStorageFiles } = require('../src/cart/cartPersistence.ts');
+const { createCheckoutQuote, validateDeliveryAddress } = require('../src/orders/orderLogic.ts');
 
+const address = { id: 'original', recipient: '林小雨', phone: '+8613800138000', detail: '彩虹街 1 号' };
+const secondAddress = { recipient: '时安', phone: '5555-1234', detail: '海滨道路 2 号' };
 const cart = {
   items: [
     { productId: 'gray', quantity: 2 },
@@ -13,14 +24,16 @@ const cart = {
   ],
   profileName: '小雨',
   orders: [],
+  addresses: [address],
+  defaultAddressId: address.id,
 };
 const products = { gray: { id: 'gray', name: '雾感灰', priceCents: 9900 } };
 const initialSummary = summarizeCart(cart.items, products);
 const reviewedQuote = createCheckoutQuote(initialSummary);
 const createdAt = 1796200000000;
 
-function prepareOrder() {
-  const result = prepareSimulatedCheckout(cart, initialSummary, reviewedQuote, createdAt);
+function prepareOrder(snapshot = cart, addressId = address.id, accountName) {
+  const result = prepareSimulatedCheckout(snapshot, initialSummary, reviewedQuote, createdAt, addressId, accountName);
   assert.equal(result.status, 'prepared');
   return result;
 }
@@ -30,6 +43,8 @@ test('checkout snapshots the reviewed product and price and leaves retired produ
   assert.deepEqual(result.snapshot.items, [{ productId: 'retired', quantity: 3 }]);
   assert.equal(result.order.createdAt, createdAt);
   assert.equal(result.order.profileName, '小雨');
+  assert.deepEqual(result.order.deliveryAddress, address);
+  assert.notEqual(result.order.deliveryAddress, address);
   assert.deepEqual(result.order.lines, [{
     productId: 'gray',
     productName: '雾感灰',
@@ -47,12 +62,12 @@ test('checkout requires a new review after a price change and refuses an all-ret
   const changedSummary = summarizeCart(cart.items, {
     gray: { ...products.gray, priceCents: 10900 },
   });
-  assert.deepEqual(prepareSimulatedCheckout(cart, changedSummary, reviewedQuote, createdAt), {
+  assert.deepEqual(prepareSimulatedCheckout(cart, changedSummary, reviewedQuote, createdAt, address.id), {
     status: 'changed',
     quote: createCheckoutQuote(changedSummary),
     excludedCount: 1,
   });
-  assert.deepEqual(prepareSimulatedCheckout(cart, summarizeCart(cart.items, {}), reviewedQuote, createdAt), {
+  assert.deepEqual(prepareSimulatedCheckout(cart, summarizeCart(cart.items, {}), reviewedQuote, createdAt, address.id), {
     status: 'empty',
   });
 });
@@ -66,9 +81,12 @@ test('legacy v1 cart opens without losing items and survives a completed checkou
   };
   const persistence = createCommercePersistence(storage);
   const legacy = await persistence.load();
-  assert.deepEqual(legacy, { items: cart.items, orders: [], profileName: '' });
-  const prepared = prepareSimulatedCheckout(legacy, initialSummary, reviewedQuote, createdAt);
-  assert.equal(prepared.status, 'prepared');
+  assert.deepEqual(legacy, { ...EMPTY_COMMERCE_SNAPSHOT, items: cart.items });
+  assert.deepEqual(prepareSimulatedCheckout(legacy, initialSummary, reviewedQuote, createdAt, 'missing'), {
+    status: 'address-required',
+  });
+  const savedAddress = prepareAddressSave(legacy, secondAddress, createdAt);
+  const prepared = prepareOrder(savedAddress.snapshot, savedAddress.address.id);
   await persistence.commit(prepared.snapshot);
   const loaded = await createCommercePersistence(storage).load();
   assert.deepEqual(loaded, prepared.snapshot);
@@ -131,10 +149,141 @@ test('checkout waits for in-flight and coalesced cart edits before saving its co
   ]);
 });
 
+test('a remounted provider reads after the account storage completes queued and durable writes', async () => {
+  let releaseWrite;
+  const firstWrite = new Promise(resolve => { releaseWrite = resolve; });
+  let readCount = 0;
+  let writeCount = 0;
+  const slots = [null, null];
+  const persistence = createCommercePersistence({
+    readSlot: async slot => {
+      readCount++;
+      return slots[slot];
+    },
+    readLegacyCart: async () => null,
+    writeSlot: async (slot, contents) => {
+      if (++writeCount === 1) await firstWrite;
+      slots[slot] = contents;
+    },
+  });
+  await persistence.load();
+  assert.equal(readCount, 2);
+  persistence.enqueueCartUpdate(cart);
+  const prepared = prepareOrder();
+  const checkout = persistence.commit(prepared.snapshot);
+  const afterRemount = persistence.load();
+  assert.equal(readCount, 2);
+  releaseWrite();
+  await checkout;
+  assert.deepEqual(await afterRemount, prepared.snapshot);
+});
+
 test('persisted commerce rejects invalid order prices and timestamps instead of rewriting history', () => {
   const { snapshot, order } = prepareOrder();
-  const serialize = orders => JSON.stringify({ ...snapshot, version: 1, revision: 1, orders });
+  const serialize = orders => JSON.stringify({ ...snapshot, version: 2, revision: 1, orders });
   assert.ok(parseCommerceSnapshot(serialize([order])));
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, totalCents: 1 }])), null);
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, createdAt: 9e15 }])), null);
+  assert.equal(parseCommerceSnapshot(serialize([{ ...order, cancelledAt: createdAt - 1 }])), null);
+});
+
+test('v1 commerce history loads without addresses and is preserved when the v2 address book is saved', async () => {
+  const { deliveryAddress, ...previousOrder } = prepareOrder().order;
+  const oldRecord = { version: 1, revision: 1, items: cart.items, profileName: '小雨', orders: [previousOrder] };
+  const slots = [null, JSON.stringify(oldRecord)];
+  const storage = {
+    readSlot: async slot => slots[slot],
+    readLegacyCart: async () => { throw new Error('v1 snapshot should take precedence over legacy'); },
+    writeSlot: async (slot, contents) => { slots[slot] = contents; },
+  };
+  const persistence = createCommercePersistence(storage);
+  const restored = await persistence.load();
+  assert.equal(restored.orders[0].deliveryAddress, undefined);
+  assert.deepEqual(restored.addresses, []);
+  const prepared = prepareAddressSave(restored, secondAddress, createdAt);
+  await persistence.commit(prepared.snapshot);
+  assert.equal(JSON.parse(slots[0]).version, 2);
+  assert.deepEqual(await createCommercePersistence(storage).load(), prepared.snapshot);
+});
+
+test('address validation, editing and defaults do not change prior order delivery information', () => {
+  const placed = prepareOrder().snapshot;
+  assert.ok(validateDeliveryAddress({ ...secondAddress, phone: '5555-ABC' }).phone);
+  assert.ok(validateDeliveryAddress({ ...secondAddress, recipient: ' ' }).recipient);
+  assert.ok(validateDeliveryAddress({ ...secondAddress, detail: '甲'.repeat(161) }).detail);
+  assert.equal(prepareAddressSave(placed, { ...secondAddress, id: 'missing' }, createdAt), null);
+  const added = prepareAddressSave(placed, { ...secondAddress, phone: ' +852 (5555) 1234 ', detail: '  海滨道路 2 号  ' }, createdAt);
+  assert.equal(added.address.phone, '+85255551234');
+  assert.equal(added.address.detail, secondAddress.detail);
+  assert.equal(added.snapshot.defaultAddressId, address.id);
+  const selected = changeDefaultDeliveryAddress(added.snapshot, added.address.id);
+  assert.equal(selected.defaultAddressId, added.address.id);
+  const edited = prepareAddressSave(selected, { ...address, detail: '彩虹街 3 号' }, createdAt);
+  assert.equal(edited.address.id, address.id);
+  assert.deepEqual(edited.snapshot.orders[0].deliveryAddress, address);
+  const removed = removeDeliveryAddress(edited.snapshot, added.address.id);
+  assert.equal(removed.defaultAddressId, address.id);
+  assert.equal(removeDeliveryAddress(removed, address.id).defaultAddressId, null);
+});
+
+test('signed-in checkout snapshots the username only when the local nickname is empty', () => {
+  const signedIn = prepareOrder({ ...cart, profileName: '' }, address.id, 'rain_01');
+  assert.equal(signedIn.order.profileName, 'rain_01');
+  assert.equal(signedIn.snapshot.profileName, '');
+  assert.equal(prepareOrder(cart, address.id, 'rain_01').order.profileName, '小雨');
+});
+
+test('cancelling a legacy order preserves the cart and the historical receipt', () => {
+  const { deliveryAddress, ...legacyOrder } = prepareOrder().order;
+  const history = { ...cart, orders: [legacyOrder] };
+  const cancelled = cancelOrder(history, legacyOrder.id, createdAt + 1);
+  assert.equal(cancelled.items, history.items);
+  assert.deepEqual(cancelled.orders[0], { ...legacyOrder, cancelledAt: createdAt + 1 });
+  assert.equal(cancelOrder(cancelled, legacyOrder.id, createdAt + 2), cancelled);
+  assert.equal(cancelOrder(cancelled, 'missing', createdAt + 2), null);
+});
+
+test('reorder adds eligible quantities at the current price and reports retirement and quantity limits', () => {
+  const fullCatalog = {
+    ...products,
+    retired: { id: 'retired', name: '已下架款', priceCents: 7900 },
+  };
+  const previouslyReviewed = summarizeCart(cart.items, fullCatalog);
+  const placed = prepareSimulatedCheckout(cart, previouslyReviewed, createCheckoutQuote(previouslyReviewed), createdAt, address.id);
+  assert.equal(placed.status, 'prepared');
+  const history = { ...placed.snapshot, items: [{ productId: 'gray', quantity: 98 }] };
+  const currentCatalog = { gray: { ...products.gray, priceCents: 10900 } };
+  const reordered = prepareSimulatedReorder(history, placed.order.id, currentCatalog);
+  assert.equal(reordered.status, 'prepared');
+  assert.equal(reordered.addedQuantity, 1);
+  assert.equal(reordered.skippedQuantity, 4);
+  assert.deepEqual(history.items, [{ productId: 'gray', quantity: 98 }]);
+  assert.deepEqual(reordered.snapshot.items, [{ productId: 'gray', quantity: 99 }]);
+  assert.equal(summarizeCart(reordered.snapshot.items, currentCatalog).totalCents, 99 * 10900);
+  assert.equal(reordered.snapshot.orders, history.orders);
+  assert.deepEqual(prepareSimulatedReorder(reordered.snapshot, placed.order.id, currentCatalog), {
+    status: 'empty', skippedQuantity: 5,
+  });
+});
+
+test('account snapshots start empty and the guest alone sees its legacy cart', async () => {
+  const guestFiles = getCommerceStorageFiles();
+  const accountFiles = getCommerceStorageFiles('account/1');
+  const anotherFiles = getCommerceStorageFiles('account_002f1');
+  assert.equal(accountFiles.legacy, null);
+  assert.notEqual(accountFiles.slots[0], anotherFiles.slots[0]);
+  assert.doesNotMatch(accountFiles.slots[0], /[/\\]/);
+  const disk = new Map([[guestFiles.legacy, serializeCart(cart.items)]]);
+  const open = files => createCommercePersistence({
+    readSlot: async slot => disk.get(files.slots[slot]) ?? null,
+    readLegacyCart: async () => disk.get(files.legacy) ?? null,
+    writeSlot: async (slot, contents) => { disk.set(files.slots[slot], contents); },
+  });
+  const account = open(accountFiles);
+  assert.deepEqual(await account.load(), EMPTY_COMMERCE_SNAPSHOT);
+  const accountSnapshot = prepareOrder().snapshot;
+  await account.commit(accountSnapshot);
+  assert.deepEqual(await open(anotherFiles).load(), EMPTY_COMMERCE_SNAPSHOT);
+  assert.deepEqual(await open(guestFiles).load(), { ...EMPTY_COMMERCE_SNAPSHOT, items: cart.items });
+  assert.deepEqual(await open(accountFiles).load(), accountSnapshot);
 });
