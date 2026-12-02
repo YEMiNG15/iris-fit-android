@@ -147,6 +147,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
 
   function openProductDetail(origin: number | AppTab, productId: string) {
     if (isCommerceSaving()) return;
+    Keyboard.dismiss();
     markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {

@@ -99,18 +99,20 @@ export default function FavoritesScreen({
                       onPress={() => onTryOn(product)} style={styles.action}>
                       <Text style={styles.actionText}>试戴</Text>
                     </Pressable>
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={`${name} 加入对比`}
-                      accessibilityState={{ checked: selected, disabled: atLimit }}
-                      disabled={atLimit}
-                      onPress={() => toggleComparison(id)}
-                      style={[styles.action, selected && styles.selected, atLimit && styles.disabled]}
-                    >
-                      <Text style={[styles.actionText, selected && styles.selectedText]}>
-                        {selected ? '已选对比' : '加入对比'}
-                      </Text>
-                    </Pressable>
+                    {availableCount >= 2 && (
+                      <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={`${name} 加入对比`}
+                        accessibilityState={{ checked: selected, disabled: atLimit }}
+                        disabled={atLimit}
+                        onPress={() => toggleComparison(id)}
+                        style={[styles.action, selected && styles.selected, atLimit && styles.disabled]}
+                      >
+                        <Text style={[styles.actionText, selected && styles.selectedText]}>
+                          {selected ? '已选对比' : '加入对比'}
+                        </Text>
+                      </Pressable>
+                    )}
                   </>
                 )}
                 <Pressable accessibilityRole="button" accessibilityLabel={`移除收藏 ${name}`}
