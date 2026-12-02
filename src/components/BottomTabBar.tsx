@@ -19,15 +19,17 @@ import type { AppTab } from '../navigation';
 type BottomTabBarProps = {
   activeTab: AppTab;
   cartCount: number;
+  disabled?: boolean;
   onSelectTab: (tab: AppTab) => void;
 };
 
 const TABS: readonly { id: AppTab; label: string }[] = [
   { id: 'shop', label: '商城' },
   { id: 'cart', label: '购物车' },
+  { id: 'account', label: '我的' },
 ];
 
-export default function BottomTabBar({ activeTab, cartCount, onSelectTab }: BottomTabBarProps) {
+export default function BottomTabBar({ activeTab, cartCount, disabled, onSelectTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useAppReducedMotion();
   const [innerWidth, setInnerWidth] = useState(0);
@@ -115,14 +117,15 @@ export default function BottomTabBar({ activeTab, cartCount, onSelectTab }: Bott
               <RNPressable
                 key={tab.id}
                 accessibilityRole="tab"
-                accessibilityState={{ selected }}
+                accessibilityState={{ selected, disabled }}
+                disabled={disabled}
                 accessibilityLabel={
                   tab.id === 'cart' && cartCount > 0
                     ? `${tab.label}，当前 ${cartCount} 件商品`
                     : tab.label
                 }
                 onPress={() => handlePress(tab.id)}
-                style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
+                style={({ pressed }) => [styles.tab, (pressed || disabled) && styles.tabPressed]}
               >
                 <View style={styles.tabInner}>
                   <Text style={[styles.label, selected && styles.labelSelected]}>
@@ -201,10 +204,14 @@ const styles = StyleSheet.create({
   },
   tabInner: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 5,
   },
   label: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.lightTextSecondary,
@@ -215,7 +222,7 @@ const styles = StyleSheet.create({
   },
   badge: {
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     borderRadius: 10,
     paddingHorizontal: 6,
     alignItems: 'center',

@@ -20,13 +20,16 @@ type CartScreenProps = {
   onOpenProductDetail: (productId: string) => void;
   onTryOn: (product: Product) => void;
   onBrowseShop: () => void;
+  onCheckout: () => void;
 };
 
-export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop }: CartScreenProps) {
+export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop, onCheckout }: CartScreenProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useAppReducedMotion();
   const { catalog, lensStates, refreshing, refreshCatalog } = useCatalog();
-  const { summary, hydrated, incrementItem, decrementItem, removeItem, clearCart } = useCart();
+  const {
+    summary, hydrated, commerceStatus, retryCommerceStorage, incrementItem, decrementItem, removeItem, clearCart,
+  } = useCart();
 
   const layoutTransition = getListLayoutTransition(reducedMotion);
   const exitAnimation = reducedMotion ? undefined : FadeOutRight.duration(180);
@@ -37,6 +40,17 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop 
       { text: '取消', style: 'cancel' },
       { text: '清空', style: 'destructive', onPress: clearCart },
     ]);
+  }
+
+  if (commerceStatus === 'error') {
+    return (
+      <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
+        <Text accessibilityRole="header" style={styles.emptyTitle}>购物车暂时无法读取</Text>
+        <Pressable accessibilityRole="button" onPress={retryCommerceStorage} style={styles.browseButton}>
+          <Text style={styles.browseButtonText}>重试</Text>
+        </Pressable>
+      </View>
+    );
   }
 
   if (!hydrated) {
@@ -292,11 +306,16 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop 
             />
           </View>
         </View>
-        <Text style={styles.demoNote}>
-          {summary.unavailableItems.length > 0
-            ? `另有 ${summary.unavailableItems.length} 款已下架商品未计入合计；购物车记录保存在本机。`
-            : '本地模拟购物车，重启应用后自动保留记录，不接入在线支付。'}
-        </Text>
+        {summary.unavailableItems.length > 0 && (
+          <Text style={styles.demoNote}>
+            {summary.unavailableItems.length} 款已下架商品将留在购物车，结算仅包含在售商品。
+          </Text>
+        )}
+        {summary.lines.length > 0 && (
+          <Pressable accessibilityRole="button" onPress={onCheckout} style={styles.checkoutButton}>
+            <Text style={styles.browseButtonText}>模拟结算</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -546,6 +565,16 @@ const styles = StyleSheet.create({
   demoNote: {
     fontSize: 12,
     color: COLORS.lightTextSecondary,
+  },
+  checkoutButton: {
+    minHeight: LAYOUT.minTouchTarget,
+    borderRadius: LAYOUT.radiusButton,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginTop: 4,
+    backgroundColor: COLORS.lightAccent,
   },
   emptyContainer: {
     flex: 1,

@@ -1,11 +1,17 @@
+import type { CheckoutQuote } from './orders/orderLogic';
 import type { PhotoInput } from './tryOn/photoSession';
 
-export type AppTab = 'shop' | 'cart';
+export type AppTab = 'shop' | 'cart' | 'account';
 
 type BrowseScreen = { screen: 'detail'; productId: string } | { screen: 'cart' };
 export type TryOnSource = 'detail' | 'cart';
 
-export type ReturnPath = { tab: AppTab; screens: readonly BrowseScreen[] };
+export type ReturnPath = { tab: Exclude<AppTab, 'account'>; screens: readonly BrowseScreen[] };
+
+type OrderScreen =
+  | { screen: 'checkout'; quote: CheckoutQuote; excludedCount: number }
+  | { screen: 'orders' }
+  | { screen: 'order'; orderId: string; isNewOrder: boolean };
 
 type TryOnScreen = {
   screen: 'tryon';
@@ -15,7 +21,8 @@ type TryOnScreen = {
   recoveryNotice?: string;
 };
 
-type Entry = (BrowseScreen | TryOnScreen) & { key: number };
+type StackScreen = BrowseScreen | TryOnScreen | OrderScreen;
+type Entry = StackScreen & { key: number };
 export type Navigation = { tab: AppTab; stack: readonly Entry[]; nextKey: number };
 
 export function startNavigation(tab: AppTab = 'shop'): Navigation {
@@ -38,7 +45,7 @@ export function updateFromScreen(
   return activeScreenKey(navigation) === origin ? update(navigation) : navigation;
 }
 
-export function pushScreen(navigation: Navigation, screen: BrowseScreen | TryOnScreen): Navigation {
+export function pushScreen(navigation: Navigation, screen: StackScreen): Navigation {
   return {
     ...navigation,
     stack: [...navigation.stack, { ...screen, key: navigation.nextKey }],
@@ -54,7 +61,7 @@ export function goBack(navigation: Navigation): Navigation {
   if (navigation.stack.length) {
     return { ...navigation, stack: navigation.stack.slice(0, -1) };
   }
-  return navigation.tab === 'cart' ? selectTab(navigation, 'shop') : navigation;
+  return navigation.tab === 'shop' ? navigation : selectTab(navigation, 'shop');
 }
 
 export function openCart(navigation: Navigation): Navigation {
@@ -86,7 +93,7 @@ export function removeUnavailableScreens(
 
 export function getReturnPath(navigation: Navigation): ReturnPath {
   return {
-    tab: navigation.tab,
+    tab: navigation.tab === 'account' ? 'shop' : navigation.tab,
     screens: navigation.stack.flatMap((entry): BrowseScreen[] => {
       if (entry.screen === 'detail') return [{ screen: 'detail', productId: entry.productId }];
       return entry.screen === 'cart' ? [{ screen: 'cart' }] : [];

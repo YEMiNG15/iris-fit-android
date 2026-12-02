@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { AccessibilityInfo, BackHandler, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Keyboard, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +26,12 @@ import {
   type AppTab,
   type TryOnSource,
 } from './src/navigation';
+import { createCheckoutQuote, type CheckoutQuote } from './src/orders/orderLogic';
+import AccountScreen from './src/screens/AccountScreen';
 import CartScreen from './src/screens/CartScreen';
+import CheckoutScreen from './src/screens/CheckoutScreen';
+import OrderDetailScreen from './src/screens/OrderDetailScreen';
+import OrderHistoryScreen from './src/screens/OrderHistoryScreen';
 import ProductDetailScreen from './src/screens/ProductDetailScreen';
 import ShopHomeScreen from './src/screens/ShopHomeScreen';
 import TryOnScreen from './src/screens/TryOnScreen';
@@ -51,12 +56,18 @@ type ToastState = {
 function IrisFitShell() {
   const reducedMotion = useAppReducedMotion();
   const { catalog, productsById, hydrated: catalogHydrated } = useCatalog();
-  const { summary, addItem } = useCart();
+  const {
+    summary, hydrated, addItem, profileName, orders, commerceStatus, commerceSaving, isCommerceSaving,
+    retryCommerceStorage, saveProfileName, submitSimulatedOrder,
+  } = useCart();
   const [navigation, setNavigation] = useState(startNavigation);
   const { lastMode, setLastMode, livePreferences, updateRenderMode, updateDelegate } = useTryOnSettings();
   const markUserAction = usePhotoRecovery(setNavigation);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const checkoutBusyRef = useRef(false);
 
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -64,7 +75,7 @@ function IrisFitShell() {
   const screenKey = activeScreenKey(navigation);
   const top = navigation.stack.at(-1);
   const cartScreenKey = top?.screen === 'cart' ? top.key : 'cart';
-  const shownTab = screen === 'shop' || screen === 'cart' ? screen : null;
+  const shownTab = screen === 'shop' || screen === 'cart' || screen === 'account' ? screen : null;
   const shownTabRef = useRef(shownTab);
   shownTabRef.current = shownTab;
   const hasUnavailableScreen = catalogHydrated && catalog !== null && navigation.stack.some(
@@ -114,12 +125,14 @@ function IrisFitShell() {
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (screen === 'shop' || screen === 'tryon') return false;
+      if (screen === 'checkout' && checkoutBusyRef.current) return true;
+      if (screen === 'account' && isCommerceSaving()) return true;
       clearToast();
       setNavigation((current) => updateFromScreen(current, screenKey, goBack));
       return true;
     });
     return () => subscription.remove();
-  }, [screen, screenKey, clearToast]);
+  }, [screen, screenKey, clearToast, isCommerceSaving]);
 
   function openProductDetail(origin: number | AppTab, productId: string) {
     markUserAction();
@@ -138,12 +151,15 @@ function IrisFitShell() {
   }
 
   function openTab(tab: AppTab) {
+    if (isCommerceSaving()) return;
+    Keyboard.dismiss();
     markUserAction();
     clearToast();
     setNavigation((current) => selectTab(current, tab));
   }
 
   function returnToPreviousScreen(origin: number) {
+    if (checkoutBusyRef.current) return;
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, goBack));
   }
@@ -161,10 +177,82 @@ function IrisFitShell() {
     ));
   }
 
+  function openCheckout() {
+    if (!hydrated || !catalog || isCommerceSaving() || summary.lines.length === 0) return;
+    markUserAction();
+    clearToast();
+    setCheckoutNotice(null);
+    setNavigation((current) => updateFromScreen(current, cartScreenKey, (previous) => pushScreen(previous, {
+      screen: 'checkout',
+      quote: createCheckoutQuote(summary),
+      excludedCount: summary.unavailableItems.length,
+    })));
+  }
+
+  function openOrders(origin: number | 'account') {
+    if (isCommerceSaving()) return;
+    Keyboard.dismiss();
+    markUserAction();
+    clearToast();
+    setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(
+      origin === 'account' ? previous : selectTab(previous, 'account'),
+      { screen: 'orders' },
+    )));
+  }
+
+  function openOrder(origin: number, orderId: string) {
+    setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
+      screen: 'order', orderId, isNewOrder: false,
+    })));
+  }
+
+  async function confirmCheckout(origin: number, quote: CheckoutQuote) {
+    if (checkoutBusyRef.current) return;
+    checkoutBusyRef.current = true;
+    setCheckoutBusy(true);
+    setCheckoutNotice(null);
+    try {
+      const result = await submitSimulatedOrder(quote);
+      switch (result.status) {
+        case 'placed':
+          setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(goBack(previous), {
+            screen: 'order', orderId: result.order.id, isNewOrder: true,
+          })));
+          AccessibilityInfo.announceForAccessibility('模拟下单成功');
+          break;
+        case 'changed':
+          setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(goBack(previous), {
+            screen: 'checkout', quote: result.quote, excludedCount: result.excludedCount,
+          })));
+          setCheckoutNotice('商品或金额有变动，请重新核对后确认。');
+          break;
+        case 'empty':
+          setNavigation((current) => updateFromScreen(current, origin, goBack));
+          showToast({ message: '购物车里没有可结算的商品。' });
+          break;
+        case 'unavailable':
+          setCheckoutNotice('暂时无法核对购物车，请返回后重试。');
+          break;
+        case 'busy':
+          setCheckoutNotice('本机资料正在保存，请稍后再确认。');
+          break;
+        case 'save-failed':
+          setCheckoutNotice('订单保存失败，购物车已保留。请重试。');
+          break;
+      }
+    } catch {
+      setCheckoutNotice('订单保存失败，购物车已保留。请重试。');
+    } finally {
+      checkoutBusyRef.current = false;
+      setCheckoutBusy(false);
+    }
+  }
+
   function handleAddToCart(selectedProduct: Product): CartAddResult {
     const result = addItem(selectedProduct.id);
     if (result !== 'added') {
       if (result === 'unavailable') showToast({ message: '该商品暂不可加购。' });
+      if (result === 'loading') showToast({ message: '本机购物车暂未就绪，请稍后重试。' });
       return result;
     }
     const message = `已加入购物车：${selectedProduct.name}`;
@@ -181,6 +269,8 @@ function IrisFitShell() {
   const tryOnProduct = top?.screen === 'tryon'
     ? getProductById(productsById, top.productId)
     : undefined;
+  const orderHistory = navigation.stack.find((entry) => entry.screen === 'orders');
+  const visibleOrder = top?.screen === 'order' ? orders.find((order) => order.id === top.orderId) : undefined;
 
   return (
     <PressableProvider
@@ -207,6 +297,17 @@ function IrisFitShell() {
             onOpenProductDetail={(productId) => openProductDetail(cartScreenKey, productId)}
             onTryOn={(selectedProduct) => enterTryOn(cartScreenKey, selectedProduct, 'cart')}
             onBrowseShop={() => openTab('shop')}
+            onCheckout={openCheckout}
+          />
+        </ScreenLayer>
+        <ScreenLayer active={shownTab === 'account'} tab>
+          <AccountScreen
+            profileName={profileName}
+            orderCount={orders.length}
+            storageStatus={commerceStatus}
+            onRetry={retryCommerceStorage}
+            onSaveProfileName={saveProfileName}
+            onOpenOrders={() => openOrders('account')}
           />
         </ScreenLayer>
         {navigation.stack.map((entry, index) => {
@@ -254,6 +355,42 @@ function IrisFitShell() {
             />
           </ScreenLayer>
         )}
+        {top?.screen === 'checkout' && (
+          <ScreenLayer key={top.key} active>
+            <CheckoutScreen
+              quote={top.quote}
+              excludedCount={top.excludedCount}
+              profileName={profileName}
+              busy={checkoutBusy}
+              notice={checkoutNotice}
+              onBack={() => returnToPreviousScreen(top.key)}
+              onConfirm={() => void confirmCheckout(top.key, top.quote)}
+            />
+          </ScreenLayer>
+        )}
+        {orderHistory && (
+          <ScreenLayer key={orderHistory.key} active={orderHistory === top}>
+            <OrderHistoryScreen
+              orders={orders}
+              storageStatus={commerceStatus}
+              onRetry={retryCommerceStorage}
+              onBack={() => returnToPreviousScreen(orderHistory.key)}
+              onOpenOrder={(id) => openOrder(orderHistory.key, id)}
+              onBrowseShop={() => openTab('shop')}
+            />
+          </ScreenLayer>
+        )}
+        {top?.screen === 'order' && visibleOrder && (
+          <ScreenLayer key={top.key} active>
+            <OrderDetailScreen
+              order={visibleOrder}
+              isNewOrder={top.isNewOrder}
+              onBack={() => returnToPreviousScreen(top.key)}
+              onBrowseShop={() => openTab('shop')}
+              onOpenOrders={() => openOrders(top.key)}
+            />
+          </ScreenLayer>
+        )}
 
         <MorphToast
           visible={toast !== null}
@@ -269,6 +406,7 @@ function IrisFitShell() {
           <BottomTabBar
             activeTab={shownTab}
             cartCount={summary.totalQuantity}
+            disabled={commerceSaving}
             onSelectTab={openTab}
           />
         )}
