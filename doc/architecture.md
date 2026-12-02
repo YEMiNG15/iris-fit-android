@@ -102,6 +102,7 @@ type TryOnResult =
   | { status: 'error'; code: string };
 
 interface IrisFitMethods {
+  ping(): string;
   pickTryOnPhoto?(): Promise<TryOnPhotoPickerResult>;
   getPendingTryOnPhoto?(): Promise<TryOnPhotoPickerResult | null>;
   persistCatalogSnapshot(json: string): Promise<void>;

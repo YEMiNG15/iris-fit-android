@@ -271,6 +271,6 @@ TypeScript 检查、差异空白检查、Android JavaScript bundle 导出和 Imp
 
 首图使用同一台设备、同一张公开 PNG 和系统标准选图器，记录每次进程冷启后的原生出图耗时。阶段 4 Release 为 1588、1412、1439 ms，中位数 1439 ms。阶段 5.5 Release 为 865、941、1059 ms，中位数 941 ms。短时采样记录本次处理速率。长期性能和人脸跟踪精度需要单独测量。
 
-在专用机运行集成测试前，执行 `npm run typecheck`、`npm run test:architecture` 和 `./android/gradlew -p android :iris-fit:testDebugUnitTest`。同步检查 R8、图标和本地化资源应从干净 Prebuild 生成。
+在专用机运行集成测试前，执行 `npm run typecheck`、`npm run test:architecture` 和 `./android/gradlew -p android :iris-fit:testDebugUnitTest`。同步检查 R8、图标和本地化资源应从干净 Prebuild 生成。阶段 5 经独立审查（0 P0、0 P1，PR 无配置远端 Checks），已通过 [PR #10](https://github.com/dowdah/iris-fit-android/pull/10) squash 合入 `main`（`695b6ec`）。
 
 参考 [Expo 本地 Android 构建](https://docs.expo.dev/guides/local-app-development/) · [自定义原生代码](https://docs.expo.dev/workflow/customizing/) · [MediaPipe Android 示例](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/face_landmarker/android)
