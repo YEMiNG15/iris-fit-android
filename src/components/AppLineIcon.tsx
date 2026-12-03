@@ -6,11 +6,13 @@ const marks = {
   'chevron-right': require('../../assets/interface/chevron-right.png'),
   close: require('../../assets/interface/close.png'),
   heart: require('../../assets/interface/heart.png'),
+  history: require('../../assets/interface/history.png'),
   info: require('../../assets/interface/info.png'),
   pin: require('../../assets/interface/pin.png'),
   settings: require('../../assets/interface/settings.png'),
   shield: require('../../assets/interface/shield.png'),
   shop: require('../../assets/interface/shop.png'),
+  'try-on': require('../../assets/interface/try-on.png'),
   user: require('../../assets/interface/user.png'),
 } satisfies Record<string, ImageSourcePropType>;
 

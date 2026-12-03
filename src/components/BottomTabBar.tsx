@@ -57,12 +57,15 @@ export default function BottomTabBar({ activeTab, cartCount, disabled, onSelectT
               onPress={() => handlePress(tab.id)}
               style={({ pressed }) => [
                 styles.tab,
-                selected && styles.tabSelected,
-                pressed && (selected ? styles.selectedPressed : styles.tabPressed),
+                pressed && styles.tabPressed,
                 disabled && styles.tabDisabled,
               ]}
             >
-              <View style={styles.iconSlot} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+              <View
+                style={[styles.iconSlot, selected && styles.selectedIconSlot]}
+                pointerEvents="none"
+                importantForAccessibility="no-hide-descendants"
+              >
                 <AppLineIcon name={tab.icon} color={selected ? ACCOUNT_COLORS.gold : ACCOUNT_COLORS.mutedText} size={22} />
                 {hasBadge && (
                   <View style={[styles.badge, { width: badgeWidth }, selected && styles.badgeSelected]}>
@@ -99,7 +102,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: ACCOUNT_COLORS.outline,
     padding: 6,
-    elevation: 2,
+    elevation: 1,
   },
   tab: {
     flex: 1,
@@ -109,25 +112,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 3,
     paddingHorizontal: 5,
-    paddingVertical: 7,
-  },
-  tabSelected: {
-    backgroundColor: ACCOUNT_COLORS.ink,
+    paddingVertical: 4,
   },
   tabPressed: {
     backgroundColor: ACCOUNT_COLORS.soft,
-  },
-  selectedPressed: {
-    backgroundColor: ACCOUNT_COLORS.darkOutline,
   },
   tabDisabled: {
     opacity: 0.6,
   },
   iconSlot: {
     position: 'relative',
+    width: 42,
+    height: 28,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  selectedIconSlot: { backgroundColor: ACCOUNT_COLORS.ink },
   label: {
     color: ACCOUNT_COLORS.mutedText,
     fontSize: 12,
@@ -136,13 +137,13 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   labelSelected: {
-    color: ACCOUNT_COLORS.gold,
+    color: ACCOUNT_COLORS.accentText,
     fontWeight: '700',
   },
   badge: {
     position: 'absolute',
     top: -4,
-    start: 16,
+    start: 29,
     minHeight: 16,
     paddingHorizontal: 2,
     borderRadius: 12,
