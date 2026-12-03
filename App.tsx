@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { AccessibilityInfo, ActivityIndicator, Alert, BackHandler, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -63,7 +63,9 @@ type ToastState = {
   announceMessage?: boolean;
 };
 
-function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
+function IrisFitShell({
+  initialTab, markUserAction, registerTarget,
+}: { initialTab: AppTab } & ReturnType<typeof usePhotoRecovery>) {
   const reducedMotion = useAppReducedMotion();
   const { catalog, productsById, hydrated: catalogHydrated } = useCatalog();
   const {
@@ -79,8 +81,12 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     favoriteProductIds, toggleFavorite,
   } = useCart();
   const [navigation, setNavigation] = useState(() => startNavigation(initialTab));
+  const accountId = user?.id ?? null;
+  const identityPending = accountStatus === 'loading' || restorePending;
+  useLayoutEffect(() => {
+    if (!identityPending) return registerTarget({ accountId, restore: setNavigation });
+  }, [accountId, identityPending, registerTarget]);
   const { lastMode, setLastMode, livePreferences, updateRenderMode, updateDelegate } = useTryOnSettings();
-  const markUserAction = usePhotoRecovery(setNavigation, user?.id ?? null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
@@ -184,7 +190,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   function openTab(tab: AppTab) {
     if (isCommerceSaving() || accountBusy) return;
     Keyboard.dismiss();
-    markUserAction();
+    if (tab !== 'account' || !restorePending) markUserAction();
     clearToast();
     setNavigation((current) => selectTab(current, tab));
   }
@@ -227,7 +233,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   function openAuth() {
     if (isCommerceSaving() || accountBusy) return;
     Keyboard.dismiss();
-    markUserAction();
+    if (!restorePending) markUserAction();
     clearToast();
     setNavigation((current) => updateFromScreen(current, 'account', (previous) => pushScreen(previous, { screen: 'auth' })));
   }
@@ -704,6 +710,7 @@ function ScreenLayer({ active, tab, entering, children }: ScreenLayerProps) {
 function ShopWithCart() {
   const { productsById, hydrated } = useCatalog();
   const { user, status } = useAccount();
+  const photoRecovery = usePhotoRecovery();
   const scope = user?.id ?? 'guest';
   const previousScope = useRef<string | null>(null);
   const firstTab = previousScope.current !== null && previousScope.current !== scope ? 'account' : 'shop';
@@ -729,7 +736,7 @@ function ShopWithCart() {
       productsById={productsById}
       catalogHydrated={hydrated}
     >
-      <IrisFitShell initialTab={firstTab} />
+      <IrisFitShell initialTab={firstTab} {...photoRecovery} />
     </CartProvider>
   );
 }

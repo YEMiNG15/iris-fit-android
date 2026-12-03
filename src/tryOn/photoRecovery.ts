@@ -38,23 +38,28 @@ export function parsePendingTryOnContext(
   return null;
 }
 
-type RecoveryDependencies = {
+export type PhotoRecoveryTarget = {
   accountId: string | null;
+  restore: (navigation: Navigation) => void;
+};
+
+type RecoveryDependencies = {
+  getTarget: () => PhotoRecoveryTarget | null;
   readPhoto: () => Promise<PhotoPickerOutcome | null>;
   consumeContext: () => PendingTryOnContext | null;
   clearContext: () => void;
   discardPhoto: (input: PhotoInput) => void;
-  restore: (navigation: Navigation) => void;
   onUnrecoverable: () => void;
 };
 
 export function createPhotoRecovery(dependencies: RecoveryDependencies) {
   let active = true;
-  let handled = false;
+  let state: 'waiting' | 'handled' | 'abandoned' = 'waiting';
+  let pendingOutcome: PhotoPickerOutcome | null = null;
   let queue = Promise.resolve();
 
-  function restore(context: PendingTryOnContext, outcome: PhotoPickerOutcome) {
-    dependencies.restore(restoreTryOn({
+  function restore(target: PhotoRecoveryTarget, context: PendingTryOnContext, outcome: PhotoPickerOutcome) {
+    target.restore(restoreTryOn({
       screen: 'tryon',
       productId: context.productId,
       source: context.source,
@@ -66,21 +71,33 @@ export function createPhotoRecovery(dependencies: RecoveryDependencies) {
     }, context.returnPath));
   }
 
+  function discard(outcome: PhotoPickerOutcome | null) {
+    if (outcome?.status === 'selected') dependencies.discardPhoto(outcome.input);
+  }
+
   function check() {
     const next = queue.then(async () => {
-      if (!active) return;
-      const outcome = await dependencies.readPhoto().catch(() => ({ status: 'error' } as const));
+      if (!active || state === 'handled') return;
+      // The native read consumes the result. Leave it there while the account is unverified.
+      if (state === 'waiting' && !dependencies.getTarget()) return;
+      const outcome = pendingOutcome ?? await dependencies.readPhoto().catch(() => ({ status: 'error' } as const));
+      pendingOutcome = null;
       if (!outcome) return;
-      if (!active || handled) {
-        if (outcome.status === 'selected') dependencies.discardPhoto(outcome.input);
+      if (!active || state === 'abandoned') {
+        discard(outcome);
         return;
       }
-      handled = true;
+      const target = dependencies.getTarget();
+      if (!target) {
+        pendingOutcome = outcome;
+        return;
+      }
+      state = 'handled';
       const context = dependencies.consumeContext();
-      if (context && (context.accountId === undefined || context.accountId === dependencies.accountId)) {
-        restore(context, outcome);
+      if (context && (context.accountId === undefined || context.accountId === target.accountId)) {
+        restore(target, context, outcome);
       } else {
-        if (outcome.status === 'selected') dependencies.discardPhoto(outcome.input);
+        discard(outcome);
         if (outcome.status !== 'canceled') dependencies.onUnrecoverable();
       }
     });
@@ -91,11 +108,15 @@ export function createPhotoRecovery(dependencies: RecoveryDependencies) {
   return {
     check,
     abandon() {
-      if (handled) return;
-      handled = true;
+      if (state !== 'waiting') return;
+      state = 'abandoned';
       dependencies.clearContext();
       void check().catch(() => {});
     },
-    dispose() { active = false; },
+    dispose() {
+      active = false;
+      discard(pendingOutcome);
+      pendingOutcome = null;
+    },
   };
 }

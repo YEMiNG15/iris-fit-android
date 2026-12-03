@@ -15,16 +15,21 @@ function setup(context, readPhoto = async () => selected, accountId = null) {
   let consumed = 0;
   let cleared = 0;
   let errors = 0;
+  const makeTarget = id => ({ accountId: id, restore: navigation => arrivals.push(navigation) });
+  let target = makeTarget(accountId);
   const recovery = createPhotoRecovery({
-    accountId,
+    getTarget: () => target,
     readPhoto,
     consumeContext() { consumed++; return context; },
     clearContext() { cleared++; },
     discardPhoto: input => discarded.push(input),
-    restore: navigation => arrivals.push(navigation),
     onUnrecoverable() { errors++; },
   });
-  return { recovery, arrivals, discarded, counts: () => ({ consumed, cleared, errors }) };
+  return {
+    recovery, arrivals, discarded,
+    updateIdentity(id) { target = id === undefined ? null : makeTarget(id); },
+    counts: () => ({ consumed, cleared, errors }),
+  };
 }
 
 test('a recreated activity can receive the photo after startup and restore the full return path once', async () => {
@@ -127,6 +132,100 @@ test('pending picker results only restore in their original account or guest sco
     assert.deepEqual(h.arrivals[0].stack.at(-1).recoveredPhoto, selected.input);
     assert.equal(h.arrivals[0].stack.at(-1).legacyRecoveredPhoto, undefined);
   }
+});
+
+test('an unavailable session leaves the picker result and marker untouched until the original account is verified', async () => {
+  const marker = {
+    accountId: 'account-a', productId: 'second', source: 'cart', returnPath: validPath,
+    comparisonProductIds: ['second', 'first'], activeProductId: 'first',
+  };
+  let reads = 0;
+  const h = setup(marker, async () => (++reads === 1 ? selected : null));
+  h.updateIdentity(undefined);
+  await Promise.all([h.recovery.check(), h.recovery.check()]);
+  assert.equal(reads, 0);
+  assert.deepEqual(h.arrivals, []);
+  assert.deepEqual(h.counts(), { consumed: 0, cleared: 0, errors: 0 });
+
+  h.updateIdentity('account-a');
+  await Promise.all([h.recovery.check(), h.recovery.check()]);
+  assert.equal(reads, 1);
+  assert.equal(h.arrivals.length, 1);
+  const navigation = h.arrivals[0];
+  assert.deepEqual(getReturnPath(navigation), validPath);
+  assert.deepEqual(navigation.stack.at(-1).recoveredPhoto, selected.input);
+  assert.deepEqual(navigation.stack.at(-1).comparisonProductIds, marker.comparisonProductIds);
+  assert.equal(navigation.stack.at(-1).activeProductId, 'first');
+  assert.deepEqual(h.counts(), { consumed: 1, cleared: 0, errors: 0 });
+  assert.deepEqual(h.discarded, []);
+});
+
+test('results that arrive after identity verification can still be recovered', async () => {
+  const marker = { accountId: 'account-a', productId: 'first', source: 'detail' };
+  let available = false;
+  const h = setup(marker, async () => available ? selected : null, 'account-a');
+  await h.recovery.check();
+  assert.equal(h.counts().consumed, 0);
+  available = true;
+  await h.recovery.check();
+  assert.deepEqual(h.arrivals[0].stack.at(-1).recoveredPhoto, selected.input);
+});
+
+test('an in-flight picker result is retained while the recovery target changes', async () => {
+  for (const nextAccount of ['account-a', 'account-b', null]) {
+    const marker = { accountId: 'account-a', productId: 'first', source: 'detail' };
+    let completeRead;
+    let reads = 0;
+    const h = setup(marker, () => {
+      reads++;
+      return new Promise(resolve => { completeRead = resolve; });
+    }, 'account-a');
+    const firstCheck = h.recovery.check();
+    await Promise.resolve();
+    h.updateIdentity(undefined);
+    completeRead(selected);
+    await firstCheck;
+    assert.deepEqual(h.counts(), { consumed: 0, cleared: 0, errors: 0 });
+    assert.deepEqual(h.arrivals, []);
+    assert.deepEqual(h.discarded, []);
+
+    h.updateIdentity(nextAccount);
+    await h.recovery.check();
+    assert.equal(reads, 1);
+    const matches = nextAccount === 'account-a';
+    assert.equal(h.arrivals.length, matches ? 1 : 0);
+    assert.deepEqual(h.discarded, matches ? [] : [selected.input]);
+    assert.deepEqual(h.counts(), { consumed: 1, cleared: 0, errors: matches ? 0 : 1 });
+  }
+});
+
+test('user navigation can abandon an unverified selection without consuming a replacement marker', async () => {
+  const marker = { accountId: 'account-a', productId: 'first', source: 'detail' };
+  const outcomes = [selected, null];
+  const h = setup(marker, async () => outcomes.shift());
+  h.updateIdentity(undefined);
+  h.recovery.abandon();
+  await h.recovery.check();
+  h.updateIdentity('account-a');
+  await h.recovery.check();
+  assert.deepEqual(h.arrivals, []);
+  assert.deepEqual(h.discarded, [selected.input]);
+  assert.deepEqual(h.counts(), { consumed: 0, cleared: 1, errors: 0 });
+});
+
+test('disposing recovery releases a buffered selection without consuming its marker', async () => {
+  const marker = { accountId: 'account-a', productId: 'first', source: 'detail' };
+  let completeRead;
+  const h = setup(marker, () => new Promise(resolve => { completeRead = resolve; }), 'account-a');
+  const firstCheck = h.recovery.check();
+  await Promise.resolve();
+  h.updateIdentity(undefined);
+  completeRead(selected);
+  await firstCheck;
+  h.recovery.dispose();
+  await h.recovery.check();
+  assert.deepEqual(h.discarded, [selected.input]);
+  assert.deepEqual(h.counts(), { consumed: 0, cleared: 0, errors: 0 });
 });
 
 test('older unscoped picker markers restore a preview marked for display only', async () => {

@@ -20,13 +20,12 @@ export {
 } from './accountRules';
 
 type AccountIdentity =
-  | { status: 'loading' | 'guest'; user: null }
-  | { status: 'signed-in'; user: AccountUser; expiresAt: number };
+  | { status: 'loading' | 'guest'; user: null; restorePending: boolean }
+  | { status: 'signed-in'; user: AccountUser; expiresAt: number; restorePending: false };
 
 type AccountContextValue = AccountIdentity & {
   configured: boolean;
   busy: boolean;
-  restorePending: boolean;
   retrySession: () => Promise<void>;
   signIn: (username: string, password: string) => Promise<AccountResult>;
   register: (username: string, password: string) => Promise<AccountResult>;
@@ -37,13 +36,13 @@ const SESSION_KEY = 'irisfit.account.session.v1';
 const STORE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const endpoint = getAccountEndpoint(process.env.EXPO_PUBLIC_IRIS_FIT_ACCOUNT_URL);
 const client = endpoint ? createAccountClient(endpoint) : null;
-const GUEST = { status: 'guest', user: null } as const;
+const GUEST = { status: 'guest', user: null, restorePending: false } as const;
+const SESSION_UNAVAILABLE = { ...GUEST, restorePending: true } as const;
 const AccountContext = createContext<AccountContextValue | null>(null);
 
 export function AccountProvider({ children }: { children: ReactNode }) {
-  const [identity, setIdentity] = useState<AccountIdentity>(endpoint ? { status: 'loading', user: null } : GUEST);
+  const [identity, setIdentity] = useState<AccountIdentity>(endpoint ? { ...GUEST, status: 'loading' } : GUEST);
   const [busy, setBusy] = useState(false);
-  const [restorePending, setRestorePending] = useState(false);
   const operation = useRef(false);
   const liveSession = useRef<StoredAccountSession | null>(null);
 
@@ -56,7 +55,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const session = parseStoredAccountSession(raw, endpoint);
       if (!session || session.expiresAt <= Date.now()) {
         if (raw !== null) await SecureStore.deleteItemAsync(SESSION_KEY, STORE_OPTIONS);
-        setRestorePending(false);
         setIdentity(GUEST);
         return;
       }
@@ -64,19 +62,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const result = await client.restore(session.accessToken);
       if (result.status === 'ok' && result.expiresAt > Date.now()) {
         liveSession.current = { ...session, expiresAt: result.expiresAt };
-        setRestorePending(false);
-        setIdentity({ status: 'signed-in', user: result.user, expiresAt: result.expiresAt });
+        setIdentity({ status: 'signed-in', user: result.user, expiresAt: result.expiresAt, restorePending: false });
       } else if (result.status === 'unavailable') {
-        setRestorePending(true);
-        setIdentity(GUEST);
+        setIdentity(SESSION_UNAVAILABLE);
       } else {
         await SecureStore.deleteItemAsync(SESSION_KEY, STORE_OPTIONS);
-        setRestorePending(false);
         setIdentity(GUEST);
       }
     } catch {
-      setRestorePending(true);
-      setIdentity(GUEST);
+      setIdentity(SESSION_UNAVAILABLE);
     } finally {
       operation.current = false;
       setBusy(false);
@@ -135,8 +129,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         return 'unavailable';
       }
       liveSession.current = session;
-      setRestorePending(false);
-      setIdentity({ status: 'signed-in', user, expiresAt });
+      setIdentity({ status: 'signed-in', user, expiresAt, restorePending: false });
       return 'ok';
     } finally {
       operation.current = false;
@@ -160,7 +153,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       await SecureStore.deleteItemAsync(SESSION_KEY, STORE_OPTIONS);
       liveSession.current = null;
       setIdentity(GUEST);
-      setRestorePending(false);
       if (session) void client.revoke(session.accessToken);
       return true;
     } catch {
@@ -173,7 +165,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   return (
     <AccountContext.Provider value={{
-      ...identity, configured: endpoint !== null, busy, restorePending, retrySession, signIn, register, signOut,
+      ...identity, configured: endpoint !== null, busy, retrySession, signIn, register, signOut,
     }}>
       {children}
     </AccountContext.Provider>
