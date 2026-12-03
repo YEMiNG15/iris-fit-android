@@ -6,8 +6,9 @@ import AppLineIcon from '../components/AppLineIcon';
 import LensPreview from '../components/LensPreview';
 import { formatOrderDate, OrderButton, OrderScreenHeader, orderStyles } from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
+import { StateView } from '../components/ui';
 import { getProductById } from '../data/catalog';
-import { ACCOUNT_COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
 
 type HistoryEntry = BrowseHistoryEntry | TryOnHistoryEntry;
@@ -38,6 +39,38 @@ export default function ActivityHistoryScreen({
     : [];
   const unavailableCount = catalog && status === 'ready' ? entries.length - records.length : 0;
   const catalogLoading = refreshing || syncStatus === 'bootstrapping' || syncStatus === 'syncing';
+  let emptyKind: 'empty' | 'error' | 'loading' = 'empty';
+  let emptyTitle = '';
+  let emptyBody: string | undefined;
+  let emptyActionLabel: string | undefined;
+  let emptyAction: (() => void) | undefined;
+  if (status === 'loading') {
+    emptyKind = 'loading';
+    emptyTitle = '正在读取本机记录';
+  } else if (status === 'error') {
+    emptyKind = 'error';
+    emptyTitle = '暂时无法读取记录';
+    emptyBody = '本机记录没有变化，可以重新读取。';
+    emptyActionLabel = '重新读取';
+    emptyAction = onRetry;
+  } else if (entries.length === 0) {
+    emptyTitle = isTryOn ? '还没有试戴记录' : '还没有浏览记录';
+    emptyBody = isTryOn ? '成功试戴后，可以从这里再试一次。' : '打开商品详情后，可以从这里找回款式。';
+    emptyActionLabel = '去逛商城';
+    emptyAction = onBrowseShop;
+  } else if (!catalog) {
+    emptyTitle = catalogLoading ? '正在加载商品目录…' : '暂时无法加载商品目录';
+    emptyBody = `已有 ${entries.length} 条本机记录`;
+    if (!catalogLoading) {
+      emptyActionLabel = '重试加载';
+      emptyAction = () => void refreshCatalog('manual');
+    }
+  } else {
+    emptyTitle = '记录中的款式已下架';
+    emptyBody = '可到商城试试其他款式。';
+    emptyActionLabel = '去逛商城';
+    emptyAction = onBrowseShop;
+  }
 
   return (
     <View style={[orderStyles.screen, styles.screen]}>
@@ -68,7 +101,7 @@ export default function ActivityHistoryScreen({
                   {mode && <Text style={styles.mode}>{mode}</Text>}
                   <Text style={styles.supporting}>{date}</Text>
                 </View>
-                <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={18} />
+                <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={18} />
               </Pressable>
               {isTryOn && (
                 <View style={styles.actions}>
@@ -86,43 +119,14 @@ export default function ActivityHistoryScreen({
           );
         }}
         ListEmptyComponent={
-          <View style={[styles.panel, styles.emptyPanel]}>
-            <View style={styles.iconTile}>
-              <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={25} />
-            </View>
-            {status === 'loading' ? (
-              <Text accessibilityLiveRegion="polite" style={[styles.supporting, styles.centered]}>正在读取本机记录…</Text>
-            ) : status === 'error' ? (
-              <>
-                <Text accessibilityRole="header" style={[styles.heading, styles.centered]}>暂时无法读取记录</Text>
-                <OrderButton label="重新读取" onPress={onRetry} />
-              </>
-            ) : entries.length === 0 ? (
-              <>
-                <Text accessibilityRole="header" style={[styles.heading, styles.centered]}>
-                  {isTryOn ? '还没有试戴记录' : '还没有浏览记录'}
-                </Text>
-                <Text style={[styles.supporting, styles.centered]}>
-                  {isTryOn ? '成功试戴后，可以从这里再试一次。' : '打开商品详情后，可以从这里找回款式。'}
-                </Text>
-                <OrderButton label="去逛商城" onPress={onBrowseShop} />
-              </>
-            ) : !catalog ? (
-              <>
-                <Text accessibilityRole="header" style={[styles.heading, styles.centered]}>
-                  {catalogLoading ? '正在加载商品目录…' : '暂时无法加载商品目录'}
-                </Text>
-                <Text style={[styles.supporting, styles.centered]}>已有 {entries.length} 条本机记录</Text>
-                {!catalogLoading && <OrderButton label="重试加载" onPress={() => void refreshCatalog('manual')} />}
-              </>
-            ) : (
-              <>
-                <Text accessibilityRole="header" style={[styles.heading, styles.centered]}>记录中的款式已下架</Text>
-                <Text style={[styles.supporting, styles.centered]}>可到商城试试其他款式。</Text>
-                <OrderButton label="去逛商城" onPress={onBrowseShop} />
-              </>
-            )}
-          </View>
+          <StateView
+            kind={emptyKind}
+            icon={icon}
+            title={emptyTitle}
+            body={emptyBody}
+            actionLabel={emptyActionLabel}
+            onAction={emptyAction}
+          />
         }
         ListFooterComponent={records.length > 0 && unavailableCount > 0 ? (
           <Text style={[styles.supporting, styles.centered]}>{unavailableCount} 条记录中的款式已下架</Text>
@@ -133,22 +137,22 @@ export default function ActivityHistoryScreen({
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: ACCOUNT_COLORS.background },
+  screen: { backgroundColor: COLORS.canvas },
   panel: {
-    backgroundColor: ACCOUNT_COLORS.surface,
-    borderColor: ACCOUNT_COLORS.outline,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.line,
     borderRadius: LAYOUT.radiusCard,
     borderWidth: StyleSheet.hairlineWidth,
   },
   product: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   productCopy: { flex: 1, gap: 4 },
-  heading: { color: ACCOUNT_COLORS.ink, fontSize: 16, fontWeight: '700' },
-  supporting: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, lineHeight: 20 },
-  mode: { color: ACCOUNT_COLORS.accentText, fontSize: 13, fontWeight: '700' },
+  heading: { color: COLORS.ink, fontSize: 16, fontWeight: '700' },
+  supporting: { color: COLORS.inkMuted, fontSize: 13, lineHeight: 20 },
+  mode: { color: COLORS.goldInk, fontSize: 13, fontWeight: '700' },
   centered: { textAlign: 'center' },
   actions: {
     alignItems: 'flex-end',
-    borderTopColor: ACCOUNT_COLORS.outline,
+    borderTopColor: COLORS.line,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
   },
@@ -157,6 +161,6 @@ const styles = StyleSheet.create({
   emptyPanel: { alignItems: 'stretch', padding: 20, gap: 12 },
   iconTile: {
     alignSelf: 'center', alignItems: 'center', justifyContent: 'center',
-    width: 48, height: 48, borderRadius: 14, backgroundColor: ACCOUNT_COLORS.soft,
+    width: 48, height: 48, borderRadius: 14, backgroundColor: COLORS.surfaceMuted,
   },
 });

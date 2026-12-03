@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { OrderButton, OrderScreenHeader, formatOrderDate, orderStyles } from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
+import { SegmentedControl, StateView } from '../components/ui';
 import { formatPriceCents } from '../data/catalog';
 import type { SimulatedOrder } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
@@ -30,20 +31,41 @@ export default function OrderHistoryScreen({
   const visibleOrders = filter === 'all' ? orders : orders.filter((order) => (
     (order.cancelledAt !== undefined) === (filter === 'cancelled')
   ));
+  let emptyKind: 'empty' | 'error' | 'loading' = 'empty';
+  let emptyTitle = '';
+  let emptyBody: string | undefined;
+  let emptyActionLabel: string | undefined;
+  let emptyAction: (() => void) | undefined;
+  if (storageStatus === 'loading') {
+    emptyKind = 'loading';
+    emptyTitle = '正在读取本机订单';
+  } else if (storageStatus === 'error') {
+    emptyKind = 'error';
+    emptyTitle = '暂时无法读取订单';
+    emptyActionLabel = '重新读取';
+    emptyAction = onRetry;
+  } else if (filter === 'all') {
+    emptyTitle = '还没有订单';
+    emptyBody = '模拟下单后，可以在这里查看订单详情。';
+    emptyActionLabel = '去逛商城';
+    emptyAction = onBrowseShop;
+  } else {
+    emptyTitle = filter === 'placed' ? '没有已提交的订单' : '没有已取消的订单';
+    emptyActionLabel = '查看全部订单';
+    emptyAction = () => setFilter('all');
+  }
 
   return (
     <View style={orderStyles.screen}>
       <OrderScreenHeader title="我的订单" onBack={onBack} />
       {storageStatus === 'ready' && orders.length > 0 && (
         <View style={styles.filters}>
-          {filters.map(({ id, label }) => (
-            <Pressable
-              key={id} accessibilityRole="button" accessibilityState={{ selected: filter === id }}
-              onPress={() => setFilter(id)} style={[styles.filter, filter === id && styles.activeFilter]}
-            >
-              <Text style={[styles.filterLabel, filter === id && styles.activeFilterLabel]}>{label}</Text>
-            </Pressable>
-          ))}
+          <SegmentedControl
+            options={filters.map(({ id, label }) => ({ id, label }))}
+            value={filter}
+            onChange={(id) => setFilter(id as OrderFilter)}
+            accessibilityLabel="订单筛选"
+          />
         </View>
       )}
       <FlatList
@@ -84,37 +106,14 @@ export default function OrderHistoryScreen({
           );
         }}
         ListEmptyComponent={
-          <View style={styles.emptyContent}>
-            {storageStatus === 'loading' ? (
-              <Text accessibilityLiveRegion="polite" style={[orderStyles.supporting, orderStyles.centered]}>
-                正在读取本机订单…
-              </Text>
-            ) : storageStatus === 'error' ? (
-              <>
-                <Text accessibilityRole="header" style={[orderStyles.heading, orderStyles.centered]}>
-                  暂时无法读取订单
-                </Text>
-                <OrderButton label="重新读取" onPress={onRetry} />
-              </>
-            ) : filter === 'all' ? (
-              <>
-                <Text accessibilityRole="header" style={[orderStyles.heading, orderStyles.centered]}>
-                  还没有订单
-                </Text>
-                <Text style={[orderStyles.supporting, orderStyles.centered]}>
-                  模拟下单后，可以在这里查看订单详情。
-                </Text>
-                <OrderButton label="去逛商城" onPress={onBrowseShop} />
-              </>
-            ) : (
-              <>
-                <Text accessibilityRole="header" style={[orderStyles.heading, orderStyles.centered]}>
-                  {filter === 'placed' ? '没有已提交的订单' : '没有已取消的订单'}
-                </Text>
-                <OrderButton label="查看全部订单" onPress={() => setFilter('all')} />
-              </>
-            )}
-          </View>
+          <StateView
+            kind={emptyKind}
+            icon="bag"
+            title={emptyTitle}
+            body={emptyBody}
+            actionLabel={emptyActionLabel}
+            onAction={emptyAction}
+          />
         }
       />
     </View>
@@ -137,18 +136,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
   },
   activeFilter: {
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
   },
   filterLabel: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   activeFilterLabel: {
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
   },
   orderCard: {
     padding: 16,
@@ -161,12 +160,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   orderKind: {
-    color: COLORS.lightAccentWarm,
+    color: COLORS.goldInk,
     fontSize: 14,
     fontWeight: '700',
   },
   productName: {
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
     fontSize: 17,
     fontWeight: '800',
   },

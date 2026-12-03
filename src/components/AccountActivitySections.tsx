@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { formatPriceCents } from '../data/catalog';
 import type { SimulatedOrder } from '../orders/orderLogic';
-import { ACCOUNT_COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, LAYOUT } from '../theme/tokens';
 import AppLineIcon, { type AppLineIconName } from './AppLineIcon';
 import { formatOrderDate } from './OrderScreenParts';
 import { Pressable } from './pressable';
@@ -63,14 +63,14 @@ export default function AccountActivitySections({
               style={[styles.headingAction, disabled && styles.disabled]}
             >
               <Text style={styles.headingLink}>全部订单</Text>
-              <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={14} />
+              <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={14} />
             </Pressable>
           </View>
           {latestOrder ? (
             <LatestOrderCard order={latestOrder} disabled={disabled} onPress={onOpenLatestOrder} />
           ) : (
             <View style={[styles.card, styles.emptyOrder]}>
-              <AppLineIcon name="bag" color={ACCOUNT_COLORS.accentText} size={24} />
+              <AppLineIcon name="bag" color={COLORS.goldInk} size={24} />
               <Text style={styles.secondary}>暂无模拟订单</Text>
               <Pressable
                 accessibilityRole="button"
@@ -100,7 +100,7 @@ export default function AccountActivitySections({
           <ServiceRow icon="info" title="关于应用" divided disabled={disabled} onPress={onOpenAbout} />
         </View>
         <View style={styles.privacyLine}>
-          <AppLineIcon name="shield" color={ACCOUNT_COLORS.mutedText} size={15} />
+          <AppLineIcon name="shield" color={COLORS.inkMuted} size={15} />
           <Text style={styles.secondary}>
             {signedIn ? '此账号的购物资料保存在当前设备' : '访客资料保存在当前设备'}
           </Text>
@@ -129,7 +129,7 @@ function Shortcut({ icon, title, count, unit, divided, disabled, onPress }: {
       onPress={onPress}
       style={[styles.shortcut, divided && styles.shortcutDivider, disabled && styles.disabled]}
     >
-      <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={25} />
+      <AppLineIcon name={icon} color={COLORS.goldInk} size={25} />
       <Text style={styles.shortcutLabel}>{title}</Text>
       {detail && <Text style={styles.shortcutCount}>{detail}</Text>}
     </Pressable>
@@ -159,9 +159,9 @@ function LatestOrderCard({ order, onPress, disabled }: {
       style={[styles.card, styles.latestOrder, disabled && styles.disabled]}
     >
       <View style={styles.orderIdentity}>
-        <AppLineIcon name="bag" color={ACCOUNT_COLORS.accentText} size={23} />
+        <AppLineIcon name="bag" color={COLORS.goldInk} size={23} />
         <Text style={styles.orderTitle} numberOfLines={2}>{productSummary}</Text>
-        <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={16} />
+        <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={16} />
       </View>
       <View style={styles.orderDetails}>
         <View style={styles.orderMetadata}>
@@ -193,10 +193,10 @@ function ServiceRow({ icon, title, detail, divided, disabled, onPress }: {
         onPress={onPress}
         style={[styles.serviceRow, disabled && styles.disabled]}
       >
-        <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={22} />
+        <AppLineIcon name={icon} color={COLORS.goldInk} size={22} />
         <Text style={styles.serviceName}>{title}</Text>
         {detail && <Text style={styles.serviceHint}>{detail}</Text>}
-        <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={16} />
+        <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={16} />
       </Pressable>
     </View>
   );
@@ -207,8 +207,8 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: ACCOUNT_COLORS.outline,
-    backgroundColor: ACCOUNT_COLORS.surface,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surface,
   },
   shortcuts: { flexDirection: 'row', paddingVertical: 12 },
   shortcut: {
@@ -222,12 +222,12 @@ const styles = StyleSheet.create({
   },
   shortcutDivider: {
     borderStartWidth: StyleSheet.hairlineWidth,
-    borderStartColor: ACCOUNT_COLORS.outline,
+    borderStartColor: COLORS.line,
   },
-  shortcutLabel: { color: ACCOUNT_COLORS.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  shortcutCount: { color: ACCOUNT_COLORS.mutedText, fontSize: 12, textAlign: 'center' },
+  shortcutLabel: { color: COLORS.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  shortcutCount: { color: COLORS.inkMuted, fontSize: 12, textAlign: 'center' },
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  heading: { color: ACCOUNT_COLORS.ink, fontSize: 17, fontWeight: '800', flexShrink: 1 },
+  heading: { color: COLORS.ink, fontSize: 17, fontWeight: '800', flexShrink: 1 },
   headingAction: {
     minHeight: LAYOUT.minTouchTarget,
     flexDirection: 'row',
@@ -237,15 +237,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     flexShrink: 1,
   },
-  headingLink: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, flexShrink: 1 },
-  secondary: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, lineHeight: 19, flexShrink: 1 },
+  headingLink: { color: COLORS.inkMuted, fontSize: 13, flexShrink: 1 },
+  secondary: { color: COLORS.inkMuted, fontSize: 13, lineHeight: 19, flexShrink: 1 },
   emptyOrder: { alignItems: 'center', gap: 3, paddingTop: 15, paddingBottom: 6, paddingHorizontal: 12 },
   browseAction: { justifyContent: 'center', minHeight: LAYOUT.minTouchTarget, paddingHorizontal: 9 },
   browseLabel: {
-    color: ACCOUNT_COLORS.accentText,
+    color: COLORS.goldInk,
     fontSize: 13,
     fontWeight: '700',
-    backgroundColor: ACCOUNT_COLORS.soft,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: 10,
     paddingVertical: 4,
     paddingHorizontal: 10,
@@ -253,12 +253,12 @@ const styles = StyleSheet.create({
   },
   latestOrder: { padding: 14, gap: 11 },
   orderIdentity: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  orderTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: ACCOUNT_COLORS.ink },
+  orderTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: COLORS.ink },
   orderDetails: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   orderMetadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 1 },
   orderStatus: {
-    color: ACCOUNT_COLORS.accentText,
-    backgroundColor: ACCOUNT_COLORS.soft,
+    color: COLORS.goldInk,
+    backgroundColor: COLORS.surfaceMuted,
     borderRadius: 8,
     overflow: 'hidden',
     paddingHorizontal: 7,
@@ -266,8 +266,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  cancelled: { color: ACCOUNT_COLORS.mutedText, backgroundColor: ACCOUNT_COLORS.background },
-  orderAmount: { color: ACCOUNT_COLORS.ink, fontWeight: '800', fontSize: 15, flexShrink: 1 },
+  cancelled: { color: COLORS.inkMuted, backgroundColor: COLORS.canvas },
+  orderAmount: { color: COLORS.ink, fontWeight: '800', fontSize: 15, flexShrink: 1 },
   services: { gap: 9 },
   serviceRow: {
     flexDirection: 'row',
@@ -277,9 +277,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 7,
   },
-  serviceName: { color: ACCOUNT_COLORS.ink, fontSize: 15, fontWeight: '700', flex: 1 },
-  serviceHint: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, flexShrink: 1 },
-  serviceDivider: { marginStart: 45, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ACCOUNT_COLORS.outline },
+  serviceName: { color: COLORS.ink, fontSize: 15, fontWeight: '700', flex: 1 },
+  serviceHint: { color: COLORS.inkMuted, fontSize: 13, flexShrink: 1 },
+  serviceDivider: { marginStart: 45, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line },
   privacyLine: { flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center', paddingTop: 2 },
   disabled: { opacity: 0.6 },
 });

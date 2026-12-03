@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCameraPermissions } from 'expo-camera';
+import * as Haptics from 'expo-haptics';
 import {
   ActivityIndicator,
   BackHandler,
@@ -23,10 +24,11 @@ import { NumberFlow } from '../components/number-flow';
 import PhotoCompare from '../components/PhotoCompare';
 import PhotoLensComparison, { type PhotoComparisonLayout } from '../components/PhotoLensComparison';
 import PhotoSideBySide, { type SideBySideLens } from '../components/PhotoSideBySide';
+import PhotoWipe from '../components/PhotoWipe';
 import { Pressable } from '../components/pressable';
 import { getProductById } from '../data/catalog';
 import { useAppReducedMotion } from '../theme/motion';
-import { COLORS, SPRINGS } from '../theme/tokens';
+import { COLORS, FONTS, SPRINGS } from '../theme/tokens';
 import { getEyeDetailCrop } from '../tryOnGeometry';
 import { toPhotoInput } from '../tryOnInput';
 import { getComparisonProductIds, getRenderedComparisonProduct, toggleComparisonProduct } from '../tryOn/photoComparison';
@@ -131,9 +133,10 @@ export default function TryOnScreen({
   const [chosenIds, setChosenIds] = useState<readonly string[]>(initialComparisonIds ?? []);
   const [requestedProductId, setRequestedProductId] = useState(initialActiveProductId ?? product.id);
   const [comparisonLayout, setComparisonLayout] = useState<PhotoComparisonLayout>(
-    initialComparisonIds?.some(id => id !== product.id) ? 'parallel' : 'original',
+    initialComparisonIds?.some(id => id !== product.id) ? 'wipe' : 'original',
   );
   const [parallelProductId, setParallelProductId] = useState<string | null>(null);
+  const [wipeSwapped, setWipeSwapped] = useState(false);
   const comparisonIds = useMemo(() => getComparisonProductIds(
     product.id, chosenIds, id => !!getProductById(productsById, id),
   ), [product.id, chosenIds, productsById]);
@@ -149,10 +152,15 @@ export default function TryOnScreen({
   const candidate = staged?.request.lens?.productId === activeProduct.id
     && staged.request.lens.cacheKey === lensKey ? staged : null;
   const photoProduct = committedProduct ?? activeProduct;
-  const showParallelComparison = mode === 'photo' && !cameraOpen && comparisonLayout === 'parallel'
+  const showComparisonStage = mode === 'photo' && !cameraOpen && comparisonLayout !== 'original'
     && comparisonProducts.length > 1 && !!preview && comparisonIds.includes(photoProduct.id);
-  const parallelProduct = comparisonProducts.find((item) => item.id === parallelProductId) ?? photoProduct;
-  const displayedProduct = showParallelComparison ? parallelProduct : mode === 'photo' ? photoProduct : product;
+  const showParallelComparison = showComparisonStage && comparisonLayout === 'parallel';
+  const showWipeComparison = showComparisonStage && comparisonLayout === 'wipe';
+  const fallbackProduct = comparisonLayout === 'wipe'
+    ? comparisonProducts.find((item) => item.id !== photoProduct.id) ?? photoProduct
+    : photoProduct;
+  const parallelProduct = comparisonProducts.find((item) => item.id === parallelProductId) ?? fallbackProduct;
+  const displayedProduct = showComparisonStage ? parallelProduct : mode === 'photo' ? photoProduct : product;
   const displayedLens = lensStates[displayedProduct.lensId];
   const productAvailable = mode === 'live' || !committedPreview || !!preview;
   const comparing = !!committedPreview && (!preview || photoProduct.id !== activeProduct.id);
@@ -160,7 +168,7 @@ export default function TryOnScreen({
   const favorite = favoriteProductIds.includes(displayedProduct.id);
 
   const parallelTargets: PhotoLens[] = [];
-  if (showParallelComparison) {
+  if (showComparisonStage) {
     for (const item of comparisonProducts) {
       if (item.id === photoProduct.id) continue;
       const texture = lensStates[item.lensId];
@@ -169,8 +177,8 @@ export default function TryOnScreen({
       }
     }
   }
-  const parallel = useSideBySidePhotos(showParallelComparison ? preview?.request.input ?? null : null, parallelTargets);
-  const parallelLenses: SideBySideLens[] = showParallelComparison && preview
+  const parallel = useSideBySidePhotos(showComparisonStage ? preview?.request.input ?? null : null, parallelTargets);
+  const parallelLenses: SideBySideLens[] = showComparisonStage && preview
     ? comparisonProducts.map((item) => {
         if (item.id === photoProduct.id) return { product: item, photo: preview.photo };
         const state = parallel.states[item.id];
@@ -190,6 +198,12 @@ export default function TryOnScreen({
         };
       })
     : [];
+  const wipeState = showWipeComparison ? parallel.states[parallelProduct.id] : undefined;
+  const wipePhoto = parallelProduct.id === photoProduct.id ? preview?.photo : wipeState?.photo;
+  const wipePending = showWipeComparison && !wipeState?.error && (!wipeState || wipeState.pending);
+  const wipeError = showWipeComparison ? wipeState?.error : undefined;
+  const wipeAligned = !!wipePhoto && !!preview
+    && wipePhoto.width === preview.photo.width && wipePhoto.height === preview.photo.height;
 
   const mounted = useRef(false);
   const recordedPreviews = useRef<{ input: PhotoInput | null; ids: Map<string, string> }>({
@@ -235,7 +249,7 @@ export default function TryOnScreen({
       onTryOnSuccess(id, 'photo');
     }
     record(productId, preview.photo.resultId);
-    if (showParallelComparison) {
+    if (showComparisonStage) {
       for (const id of comparisonIds) {
         const item = parallel.states[id];
         if (item?.loaded && item.photo?.width === preview.photo.width && item.photo.height === preview.photo.height) {
@@ -244,7 +258,7 @@ export default function TryOnScreen({
       }
     }
   }, [cameraOpen, comparisonIds, legacyRecoveredPhoto, mode, onTryOnSuccess, parallel.states, preview,
-    recoveredPhoto, showParallelComparison]);
+    recoveredPhoto, showComparisonStage]);
 
   useLayoutEffect(() => {
     photoSession.setLens(lensUri && lensKey
@@ -262,6 +276,10 @@ export default function TryOnScreen({
   useEffect(() => {
     onCameraOpenChange(cameraOpen);
   }, [cameraOpen, onCameraOpenChange]);
+
+  useEffect(() => {
+    setWipeSwapped(false);
+  }, [parallelProduct.id]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -288,12 +306,30 @@ export default function TryOnScreen({
     }
   }
 
+  function toggleComparison(id: string) {
+    const next = toggleComparisonProduct(
+      getComparisonProductIds(product.id, chosenIds, itemId => !!getProductById(productsById, itemId)),
+      id,
+    );
+    setChosenIds(next);
+    if (comparisonLayout === 'original' && next.length > 1) {
+      setComparisonLayout('wipe');
+      setWipeSwapped(false);
+      setParallelProductId((current) => current ?? next.find((itemId) => itemId !== product.id) ?? null);
+    }
+  }
+
   function changeComparisonLayout(layout: PhotoComparisonLayout) {
     if (layout === comparisonLayout) return;
-    if (layout === 'original' && showParallelComparison) {
+    if (layout === 'original' && (showParallelComparison || showWipeComparison)) {
       setRequestedProductId(parallelProduct.id);
     } else if (layout === 'parallel') {
       setParallelProductId(activeProduct.id);
+    } else if (layout === 'wipe') {
+      setWipeSwapped(false);
+      setParallelProductId((current) => current
+        ?? comparisonProducts.find((item) => item.id !== photoProduct.id)?.id
+        ?? null);
     }
     setComparisonLayout(layout);
   }
@@ -348,7 +384,7 @@ export default function TryOnScreen({
       source,
       returnPath,
       comparisonProductIds: comparisonIds,
-      activeProductId: showParallelComparison ? parallelProduct.id : activeProduct.id,
+      activeProductId: showComparisonStage ? parallelProduct.id : activeProduct.id,
     });
     const generation = inputGeneration.current;
     try {
@@ -526,6 +562,111 @@ export default function TryOnScreen({
             />
           ) : (
             <>
+              {showWipeComparison && preview && (
+                <View>
+                  <View style={styles.previewHeader}>
+                    <View style={styles.previewHeading}>
+                      <View
+                        style={[styles.lensAccent, {
+                          backgroundColor: (wipeSwapped ? photoProduct : parallelProduct).swatchHex,
+                        }]}
+                        importantForAccessibility="no"
+                      />
+                      <Text accessibilityRole="header" numberOfLines={1} style={styles.previewTitle}>
+                        双款擦除
+                      </Text>
+                    </View>
+                    <View style={styles.previewActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="交换 A 与 B 款"
+                        onPress={() => setWipeSwapped((swapped) => !swapped)}
+                        pressAnimation={STAGE_PRESS}
+                        feedback={{ haptic: true, hapticType: 'selection' }}
+                        style={styles.viewButton}
+                      >
+                        <Text style={styles.viewButtonText}>⇄ 交换</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setShowFullPhoto((current) => !current)}
+                        pressAnimation={STAGE_PRESS}
+                        feedback={{ haptic: true, hapticType: 'selection' }}
+                        style={styles.viewButton}
+                      >
+                        <Text style={styles.viewButtonText}>{showFullPhoto ? '查看双眼细节' : '查看全图'}</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  {wipeAligned && wipePhoto ? (
+                    <PhotoWipe
+                      key={`${photoProduct.id}:${parallelProduct.id}:${wipePhoto.resultId}`}
+                      photo={preview.photo}
+                      crop={showFullPhoto ? null : getEyeDetailCrop(preview.photo)}
+                      maxHeight={Math.max(160, Math.min(windowHeight * 0.46, 480))}
+                      split={dividerRatio}
+                      animateReveal={false}
+                      active
+                      before={wipeSwapped
+                        ? {
+                            uri: wipePhoto.previewUri,
+                            label: parallelProduct.name,
+                            onSettled: (loaded) => parallel.settleImage(parallelProduct.id, wipePhoto.resultId, loaded),
+                          }
+                        : {
+                            uri: preview.photo.previewUri,
+                            label: photoProduct.name,
+                            onSettled: (loaded) => photoSession.settleImages(preview.photo.resultId, loaded),
+                          }}
+                      after={wipeSwapped
+                        ? {
+                            uri: preview.photo.previewUri,
+                            label: photoProduct.name,
+                            onSettled: (loaded) => photoSession.settleImages(preview.photo.resultId, loaded),
+                          }
+                        : {
+                            uri: wipePhoto.previewUri,
+                            label: parallelProduct.name,
+                            onSettled: (loaded) => parallel.settleImage(parallelProduct.id, wipePhoto.resultId, loaded),
+                          }}
+                      accessibilityLabel={`${photoProduct.name} 与 ${parallelProduct.name} 擦除对比`}
+                      accessibilityHint="左右拖动可调整两款所占比例"
+                      onDragStart={() => { void Haptics.selectionAsync().catch(() => {}); }}
+                      testID="photo-compare-wipe"
+                      sliderTestID="photo-compare-wipe-slider"
+                    />
+                  ) : (
+                    <View style={styles.wipePending}>
+                      {wipeError || (wipePhoto && !wipeAligned) ? (
+                        <>
+                          <Text style={styles.wipePendingText}>
+                            {wipeError ?? '照片尺寸无法对齐'}
+                          </Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => (wipePhoto && !wipeAligned
+                              ? changeComparisonLayout('parallel')
+                              : retryParallelProduct(parallelProduct.id))}
+                            style={styles.wipeAction}
+                          >
+                            <Text style={styles.wipeActionText}>
+                              {wipePhoto && !wipeAligned ? '切换到并排对比' : '重试'}
+                            </Text>
+                          </Pressable>
+                        </>
+                      ) : (
+                        <>
+                          <ActivityIndicator color={COLORS.gold} size="small" />
+                          <Text accessibilityLiveRegion="polite" style={styles.wipePendingText}>
+                            正在生成 {parallelProduct.name}
+                          </Text>
+                        </>
+                      )}
+                    </View>
+                  )}
+                  <Text style={styles.compareHint}>拖动分割线，在同一张照片上比较 A/B 两款</Text>
+                </View>
+              )}
               {showParallelComparison && preview && (
                 <PhotoSideBySide
                   lenses={parallelLenses}
@@ -541,7 +682,7 @@ export default function TryOnScreen({
               {[preview, candidate].map((layer) => {
                 if (!layer) return null;
                 const pending = layer === candidate;
-                if (showParallelComparison && !pending) return null;
+                if (showComparisonStage && !pending) return null;
                 const eyeCrop = getEyeDetailCrop(layer.photo);
                 const activeCrop = showFullPhoto && !(pending && layer.request.resetView) ? null : eyeCrop;
                 return (
@@ -601,7 +742,7 @@ export default function TryOnScreen({
                       </Text>
                       <Text style={styles.promptDetail}>照片只在本机处理。</Text>
                       {generating && !reducedMotion && (
-                        <ActivityIndicator color={COLORS.darkAccent} size="small" />
+                        <ActivityIndicator color={COLORS.gold} size="small" />
                       )}
                       {!generating && photoSources}
                     </>
@@ -637,17 +778,22 @@ export default function TryOnScreen({
             selectedProducts={comparisonProducts}
             favoriteIds={favoriteProductIds}
             activeProductId={preview ? photoProduct.id : committedPreview || generating ? null : activeProduct.id}
-            pendingProductId={(comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
+            secondaryProductId={showWipeComparison ? parallelProduct.id : null}
+            pendingProductId={showWipeComparison
+              ? (wipePending ? parallelProduct.id : null)
+              : (comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
             layout={comparisonLayout}
-            showProductTabs={!showParallelComparison}
+            showProductTabs={comparisonLayout !== 'parallel'}
             onChangeLayout={changeComparisonLayout}
             onSelect={(id) => {
+              if (comparisonLayout === 'wipe') {
+                if (id !== photoProduct.id) setParallelProductId(id);
+                return;
+              }
               setParallelProductId(null);
               selectComparisonProduct(id);
             }}
-            onToggle={id => setChosenIds(current => toggleComparisonProduct(
-              getComparisonProductIds(product.id, current, itemId => !!getProductById(productsById, itemId)), id,
-            ))}
+            onToggle={toggleComparison}
           />
         )}
 
@@ -735,13 +881,13 @@ export default function TryOnScreen({
               {displayedProduct.variants?.length ? (
                 <Text style={styles.productPrice}>{formatCatalogDisplayPrice(displayedProduct)}</Text>
               ) : (
-                <NumberFlow
+                <NumberFlow fontFamily={FONTS.numeric}
                   value={displayedProduct.priceCents / 100}
                   prefix="¥"
                   decimals={2}
                   fontSize={14}
                   fontWeight="800"
-                  color={COLORS.lightAccentWarm}
+                  color={COLORS.goldInk}
                 />
               )}
             </View>
@@ -753,7 +899,7 @@ export default function TryOnScreen({
             key={displayedProduct.id}
             product={displayedProduct}
             onAddToCart={onAddToCart}
-            waitingForComparison={mode === 'photo' && !showParallelComparison && comparing
+            waitingForComparison={mode === 'photo' && !showComparisonStage && comparing
               && (loading || preparing || (!!lensUri && !notice))}
             primary
             style={styles.addCartButton}
@@ -772,13 +918,13 @@ const styles = StyleSheet.create({
   cameraContainer: {
     flex: 1,
     padding: 16,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
   },
   container: {
     flex: 1,
     paddingHorizontal: 12,
     paddingBottom: 8,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   headerRow: {
     minHeight: 58,
@@ -795,19 +941,19 @@ const styles = StyleSheet.create({
   backText: {
     fontSize: 15,
     fontWeight: '700',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
   },
   favoriteButton: {
     width: 64, minHeight: TOUCH_TARGET, alignItems: 'center', justifyContent: 'center',
   },
-  favoriteText: { color: COLORS.lightTextPrimary, fontSize: 26 },
-  favoriteSelected: { color: COLORS.dangerText },
+  favoriteText: { color: COLORS.ink, fontSize: 26 },
+  favoriteSelected: { color: COLORS.danger },
   title: {
     flex: 1,
     textAlign: 'center',
     fontSize: 20,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   modeBar: {
     flexDirection: 'row',
@@ -815,9 +961,9 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     padding: 4,
     borderRadius: 12,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
   },
   modeTab: {
     flex: 1,
@@ -829,15 +975,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   modeTabActive: {
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
   },
   modeTabText: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   modeTabTextActive: {
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
     fontWeight: '800',
   },
   scroll: { flex: 1 },
@@ -845,17 +991,43 @@ const styles = StyleSheet.create({
   stage: {
     minHeight: 296,
     borderRadius: 16,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     paddingHorizontal: STAGE_PADDING,
   },
   previewPending: {
     ...StyleSheet.absoluteFill, left: STAGE_PADDING, right: STAGE_PADDING, opacity: 0,
   },
   previewNotice: {
-    borderRadius: 10, backgroundColor: COLORS.lightAccentSoft,
+    borderRadius: 10, backgroundColor: COLORS.surfaceWarm,
     paddingHorizontal: 12, paddingVertical: 8,
   },
-  previewNoticeText: { color: COLORS.lightTextPrimary, fontSize: 14, lineHeight: 21 },
+  wipePending: {
+    minHeight: 220,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  wipePendingText: {
+    color: COLORS.onStageMuted,
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
+  wipeAction: {
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: COLORS.gold,
+    paddingHorizontal: 16,
+  },
+  wipeActionText: {
+    color: COLORS.stage,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  previewNoticeText: { color: COLORS.ink, fontSize: 14, lineHeight: 21 },
   previewHeader: {
     minHeight: 56,
     paddingHorizontal: 8,
@@ -865,10 +1037,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   previewHeading: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  previewActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
   lensAccent: {
-    width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: COLORS.darkAccent,
+    width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: COLORS.gold,
   },
-  previewTitle: { flex: 1, color: COLORS.darkTextPrimary, fontSize: 20, fontWeight: '800' },
+  previewTitle: { flex: 1, color: COLORS.onStage, fontSize: 20, fontWeight: '800' },
   viewButton: {
     minHeight: TOUCH_TARGET,
     paddingHorizontal: 10,
@@ -876,9 +1049,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexShrink: 1,
   },
-  viewButtonText: { color: COLORS.darkAccent, fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  viewButtonText: { color: COLORS.gold, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   compareHint: {
-    color: COLORS.darkTextSecondary, fontSize: 12, textAlign: 'center',
+    color: COLORS.onStageMuted, fontSize: 12, textAlign: 'center',
     paddingHorizontal: 8, paddingBottom: 12,
   },
   promptStage: {
@@ -892,11 +1065,11 @@ const styles = StyleSheet.create({
   eyeGuide: { flexDirection: 'row', gap: 10, marginBottom: 4 },
   guideEye: {
     width: 34, height: 22, borderRadius: 11, borderWidth: 1,
-    borderColor: COLORS.darkAccent, alignItems: 'center', justifyContent: 'center',
+    borderColor: COLORS.gold, alignItems: 'center', justifyContent: 'center',
   },
-  guideIris: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.darkAccent },
-  promptTitle: { color: COLORS.darkTextPrimary, fontSize: 23, fontWeight: '800', textAlign: 'center' },
-  promptDetail: { color: COLORS.darkTextSecondary, fontSize: 14, lineHeight: 22, textAlign: 'center' },
+  guideIris: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.gold },
+  promptTitle: { color: COLORS.onStage, fontSize: 23, fontWeight: '800', textAlign: 'center' },
+  promptDetail: { color: COLORS.onStageMuted, fontSize: 14, lineHeight: 22, textAlign: 'center' },
   sourceRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
   sourceButton: {
     minHeight: TOUCH_TARGET,
@@ -907,38 +1080,38 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  galleryButton: { backgroundColor: COLORS.darkAccent },
-  cameraButton: { borderWidth: 1, borderColor: COLORS.darkTextSecondary },
-  galleryText: { color: COLORS.darkCtaText, fontSize: 14, fontWeight: '800', textAlign: 'center' },
-  cameraText: { color: COLORS.darkTextPrimary, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  galleryButton: { backgroundColor: COLORS.gold },
+  cameraButton: { borderWidth: 1, borderColor: COLORS.onStageMuted },
+  galleryText: { color: COLORS.stage, fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  cameraText: { color: COLORS.onStage, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   buttonDisabled: { opacity: 0.5 },
   changeButton: {
     minHeight: TOUCH_TARGET, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    borderRadius: 10, borderWidth: 1, borderColor: COLORS.lightCardBorder,
+    borderRadius: 10, borderWidth: 1, borderColor: COLORS.line,
   },
-  changeButtonOpen: { backgroundColor: COLORS.lightAccentSoft },
-  changeButtonText: { color: COLORS.lightTextPrimary, fontSize: 14, fontWeight: '700' },
+  changeButtonOpen: { backgroundColor: COLORS.surfaceWarm },
+  changeButtonText: { color: COLORS.ink, fontSize: 14, fontWeight: '700' },
   changeChevron: {
     width: 7, height: 7, marginTop: -3, borderRightWidth: 1.5, borderBottomWidth: 1.5,
-    borderColor: COLORS.lightTextPrimary, transform: [{ rotate: '45deg' }],
+    borderColor: COLORS.ink, transform: [{ rotate: '45deg' }],
   },
   changeChevronOpen: { marginTop: 3, transform: [{ rotate: '225deg' }] },
-  changeSources: { padding: 12, backgroundColor: COLORS.darkCardBg, borderRadius: 12 },
+  changeSources: { padding: 12, backgroundColor: COLORS.stageRaised, borderRadius: 12 },
   utilityRow: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8 },
   utilityButton: { minHeight: TOUCH_TARGET, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
-  fixtureText: { color: COLORS.lightTextSecondary, fontSize: 12, fontWeight: '700', textAlign: 'center' },
-  endButtonText: { color: COLORS.dangerText, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  fixtureText: { color: COLORS.inkMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  endButtonText: { color: COLORS.danger, fontSize: 12, fontWeight: '700', textAlign: 'center' },
   productBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     borderRadius: 14,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
   },
   productInfo: {
     flex: 1,
@@ -954,7 +1127,7 @@ const styles = StyleSheet.create({
   productName: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   productMetaRow: {
     flexDirection: 'row',
@@ -964,18 +1137,18 @@ const styles = StyleSheet.create({
   },
   productSpec: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     fontWeight: '600',
   },
   productDot: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
-  productPrice: { color: COLORS.lightAccentWarm, fontSize: 14, fontWeight: '800' },
+  productPrice: { color: COLORS.goldInk, fontSize: 14, fontWeight: '800' },
   addCartButton: {
     minHeight: TOUCH_TARGET,
     borderRadius: 10,
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 14,
     paddingVertical: 10,
     justifyContent: 'center',
@@ -984,7 +1157,7 @@ const styles = StyleSheet.create({
   disclaimer: {
     marginTop: 8,
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     textAlign: 'center',
   },
 });

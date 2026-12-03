@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollView, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useCart, type CartAddResult } from '../cart/CartContext';
 import { cartItemKey, getCartQuantity } from '../cart/cartLogic';
@@ -9,6 +8,7 @@ import { COLORS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
 import { Pressable } from './pressable';
 import ProductVariantOptions from './ProductVariantOptions';
+import { AppButton, BottomSheet } from './ui';
 
 type AddToCartButtonProps = {
   product: Product;
@@ -24,7 +24,6 @@ export default function AddToCartButton({
   product, variantId, onSelectVariant, onAddToCart, waitingForComparison, style, primary,
 }: AddToCartButtonProps) {
   const { items, hydrated } = useCart();
-  const insets = useSafeAreaInsets();
   const [addedKey, setAddedKey] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ productId: string; variantId?: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,44 +79,33 @@ export default function AddToCartButton({
         </Text>
       </Pressable>
 
-      {pickerOpen && (
-        <Modal transparent animationType="fade" onRequestClose={() => setPicker(null)}>
-          <View style={styles.backdrop}>
-            <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: Math.max(18, insets.bottom) }]}>
-              <View style={styles.header}>
-                <View style={styles.titleBlock}>
-                  <Text accessibilityRole="header" style={styles.title}>选择规格</Text>
-                  <Text style={styles.productName}>{product.name}</Text>
-                </View>
-                <Pressable accessibilityRole="button" onPress={() => setPicker(null)} style={styles.close}>
-                  <Text style={styles.label}>取消</Text>
-                </Pressable>
-              </View>
-              <ScrollView style={styles.options} contentContainerStyle={styles.optionsContent}>
-                <ProductVariantOptions
-                  variants={variants}
-                  selectedId={pending?.id}
-                  onSelect={(id) => setPicker({ productId: product.id, variantId: id })}
-                  isAtLimit={isAtLimit}
-                />
-              </ScrollView>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: confirmDisabled }}
-                disabled={confirmDisabled}
-                onPress={() => {
-                  if (!pending || isAtLimit(pending.id) || !add(pending.id)) return;
-                  onSelectVariant?.(pending.id);
-                  setPicker(null);
-                }}
-                style={[styles.button, styles.confirm, confirmDisabled ? styles.confirmDisabled : styles.primary]}
-              >
-                <Text style={[styles.label, !confirmDisabled && styles.primaryLabel]}>加入购物车</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Modal>
-      )}
+      <BottomSheet
+        visible={pickerOpen}
+        onClose={() => setPicker(null)}
+        title="选择规格"
+        footer={(
+          <AppButton
+            label="加入购物车"
+            onPress={() => {
+              if (!pending || isAtLimit(pending.id) || !add(pending.id)) return;
+              onSelectVariant?.(pending.id);
+              setPicker(null);
+            }}
+            disabled={confirmDisabled}
+            fullWidth
+          />
+        )}
+      >
+        <Text style={styles.productName}>{product.name}</Text>
+        <ScrollView style={styles.options} contentContainerStyle={styles.optionsContent}>
+          <ProductVariantOptions
+            variants={variants}
+            selectedId={pending?.id}
+            onSelect={(id) => setPicker({ productId: product.id, variantId: id })}
+            isAtLimit={isAtLimit}
+          />
+        </ScrollView>
+      </BottomSheet>
     </>
   );
 }
@@ -130,23 +118,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 8,
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
   },
-  primary: { backgroundColor: COLORS.lightAccent },
-  label: { fontSize: 14, fontWeight: '800', color: COLORS.lightTextPrimary, textAlign: 'center' },
-  primaryLabel: { color: COLORS.darkTextPrimary },
+  primary: { backgroundColor: COLORS.ink },
+  label: { fontSize: 14, fontWeight: '800', color: COLORS.ink, textAlign: 'center' },
+  primaryLabel: { color: COLORS.onStage },
   backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.52)', justifyContent: 'flex-end' },
   sheet: {
     maxHeight: '78%', gap: 12, paddingHorizontal: 18, paddingTop: 14,
-    backgroundColor: COLORS.lightCardBg, borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    backgroundColor: COLORS.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   titleBlock: { flex: 1, gap: 4 },
-  title: { fontSize: 20, fontWeight: '800', color: COLORS.lightTextPrimary },
-  productName: { fontSize: 14, color: COLORS.lightTextSecondary },
+  title: { fontSize: 20, fontWeight: '800', color: COLORS.ink },
+  productName: { fontSize: 14, color: COLORS.inkMuted },
   close: { minHeight: LAYOUT.minTouchTarget, paddingHorizontal: 12, justifyContent: 'center' },
   options: { flexGrow: 0, flexShrink: 1 },
   optionsContent: { paddingVertical: 2 },
   confirm: { borderRadius: LAYOUT.radiusButton },
-  confirmDisabled: { backgroundColor: COLORS.lightSurfaceMuted, opacity: 0.65 },
+  confirmDisabled: { backgroundColor: COLORS.surfaceMuted, opacity: 0.65 },
 });

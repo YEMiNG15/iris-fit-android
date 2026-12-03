@@ -6,7 +6,7 @@ import type { ActivityStatus, HistoryClearKind } from '../activity/activityHisto
 import AppLineIcon, { type AppLineIconName } from '../components/AppLineIcon';
 import { OrderButton, OrderScreenHeader, orderStyles } from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
-import { ACCOUNT_COLORS, COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, LAYOUT } from '../theme/tokens';
 
 type AccountInformationScreenProps = {
   kind: 'privacy' | 'about';
@@ -53,7 +53,7 @@ export default function AccountInformationScreen({
           <>
             <View style={styles.aboutCard}>
               <View style={styles.brandMark}>
-                <AppLineIcon name="try-on" color={ACCOUNT_COLORS.gold} size={28} />
+                <AppLineIcon name="try-on" color={COLORS.gold} size={28} />
               </View>
               <View style={styles.copy}>
                 <Text accessibilityRole="header" style={styles.appName}>Iris Fit 美瞳馆</Text>
@@ -63,7 +63,7 @@ export default function AccountInformationScreen({
             <View style={styles.panel}>
               {featureRows.map(({ title: feature, note, icon }, index) => (
                 <View key={feature} style={[styles.row, index > 0 && styles.divider]}>
-                  <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={23} />
+                  <AppLineIcon name={icon} color={COLORS.goldInk} size={23} />
                   <View style={styles.copy}>
                     <Text style={styles.rowTitle}>{feature}</Text>
                     <Text style={styles.supporting}>{note}</Text>
@@ -127,7 +127,7 @@ function PrivacyContent({
   return (
     <>
       <View style={[styles.panel, styles.privacyNote]}>
-        <AppLineIcon name="shield" color={ACCOUNT_COLORS.accentText} size={25} />
+        <AppLineIcon name="shield" color={COLORS.goldInk} size={25} />
         <View style={styles.copy}>
           <Text accessibilityRole="header" style={styles.heading}>保存在当前设备</Text>
           <Text style={styles.supporting}>
@@ -150,7 +150,7 @@ function PrivacyContent({
             <View style={styles.panel}>
               {historyRows.map(({ kind, label, count, icon }, index) => (
                 <View key={kind} style={[styles.row, styles.privacyRow, index > 0 && styles.divider]}>
-                  <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={22} />
+                  <AppLineIcon name={icon} color={COLORS.goldInk} size={22} />
                   <View style={styles.copy}>
                     <Text style={styles.rowTitle}>{label}</Text>
                     <Text style={styles.supporting}>{count > 0 ? `${count} 条记录` : '暂无记录'}</Text>
@@ -192,10 +192,10 @@ function PrivacyContent({
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: ACCOUNT_COLORS.background },
+  screen: { backgroundColor: COLORS.canvas },
   panel: {
-    backgroundColor: ACCOUNT_COLORS.surface,
-    borderColor: ACCOUNT_COLORS.outline,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.line,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: LAYOUT.radiusCard,
   },
@@ -204,22 +204,22 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15 },
   privacyRow: { paddingVertical: 8 },
   copy: { flex: 1, gap: 4 },
-  heading: { color: ACCOUNT_COLORS.ink, fontSize: 17, fontWeight: '800' },
-  rowTitle: { color: ACCOUNT_COLORS.ink, fontSize: 15, fontWeight: '700' },
-  supporting: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, lineHeight: 20 },
-  divider: { borderTopColor: ACCOUNT_COLORS.outline, borderTopWidth: StyleSheet.hairlineWidth },
+  heading: { color: COLORS.ink, fontSize: 17, fontWeight: '800' },
+  rowTitle: { color: COLORS.ink, fontSize: 15, fontWeight: '700' },
+  supporting: { color: COLORS.inkMuted, fontSize: 13, lineHeight: 20 },
+  divider: { borderTopColor: COLORS.line, borderTopWidth: StyleSheet.hairlineWidth },
   clearAction: { minHeight: LAYOUT.minTouchTarget, minWidth: LAYOUT.minTouchTarget, alignItems: 'center', justifyContent: 'center' },
-  clearLabel: { color: COLORS.dangerText, fontSize: 13, fontWeight: '700' },
+  clearLabel: { color: COLORS.danger, fontSize: 13, fontWeight: '700' },
   disabled: { opacity: 0.6 },
-  error: { color: COLORS.dangerText },
+  error: { color: COLORS.danger },
   aboutCard: {
     alignItems: 'center', flexDirection: 'row', gap: 14,
-    padding: 18, borderRadius: LAYOUT.radiusCard, backgroundColor: ACCOUNT_COLORS.ink,
+    padding: 18, borderRadius: LAYOUT.radiusCard, backgroundColor: COLORS.ink,
   },
   brandMark: {
     width: 52, height: 52, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 16, borderColor: ACCOUNT_COLORS.darkOutline, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16, borderColor: COLORS.lineOnStageStrong, borderWidth: StyleSheet.hairlineWidth,
   },
-  appName: { color: ACCOUNT_COLORS.onDark, fontSize: 20, fontWeight: '900' },
-  onDark: { color: ACCOUNT_COLORS.mutedOnDark, fontSize: 13 },
+  appName: { color: COLORS.onStage, fontSize: 20, fontWeight: '900' },
+  onDark: { color: COLORS.onStageMuted, fontSize: 13 },
 });

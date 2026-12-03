@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AccountActivitySections, { type AccountActivitySectionsProps } from '../components/AccountActivitySections';
 import AppLineIcon from '../components/AppLineIcon';
 import { Pressable } from '../components/pressable';
+import { AppButton, BottomSheet, ScreenHeader } from '../components/ui';
 import { MAX_PROFILE_NAME_LENGTH, normalizeNewProfileName } from '../orders/orderLogic';
-import { ACCOUNT_COLORS, COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, LAYOUT } from '../theme/tokens';
 
 type AccountScreenProps = Omit<AccountActivitySectionsProps, 'commerceReady' | 'disabled' | 'signedIn'> & {
   profileName: string;
@@ -117,19 +118,22 @@ export default function AccountScreen({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>我的</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="账号设置"
-          accessibilityState={{ disabled: !canOpenSettings, expanded: settingsOpen }}
-          disabled={!canOpenSettings}
-          onPress={() => setSettingsOpen(true)}
-          style={[styles.settingsButton, !canOpenSettings && styles.disabled]}
-        >
-          <AppLineIcon name="settings" color={ACCOUNT_COLORS.ink} size={23} />
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="我的"
+        right={(
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="账号设置"
+            accessibilityState={{ disabled: !canOpenSettings, expanded: settingsOpen }}
+            disabled={!canOpenSettings}
+            onPress={() => setSettingsOpen(true)}
+            style={[styles.settingsButton, !canOpenSettings && styles.disabled]}
+          >
+            <AppLineIcon name="settings" color={COLORS.ink} size={23} />
+          </Pressable>
+        )}
+        style={styles.header}
+      />
 
       <ScrollView
         ref={scrollRef}
@@ -140,7 +144,7 @@ export default function AccountScreen({
         <View style={styles.profileCard}>
           {loading ? (
             <View style={styles.profileRow}>
-              <ActivityIndicator color={ACCOUNT_COLORS.gold} />
+              <ActivityIndicator color={COLORS.gold} />
               <Text accessibilityLiveRegion="polite" style={styles.profileDetail}>正在恢复登录状态…</Text>
             </View>
           ) : editing ? (
@@ -157,7 +161,7 @@ export default function AccountScreen({
                 }}
                 onSubmitEditing={() => void saveNickname()}
                 placeholder="输入昵称"
-                placeholderTextColor={ACCOUNT_COLORS.mutedOnDark}
+                placeholderTextColor={COLORS.onStageMuted}
                 returnKeyType="done"
                 style={styles.input}
                 value={draft}
@@ -188,7 +192,7 @@ export default function AccountScreen({
             <>
               <View style={styles.profileRow}>
                 <View style={styles.profileIcon}>
-                  <AppLineIcon name="user" color={ACCOUNT_COLORS.gold} size={21} />
+                  <AppLineIcon name="user" color={COLORS.gold} size={21} />
                 </View>
                 <View style={styles.profileCopy}>
                   <Text accessibilityRole="header" style={styles.profileName}>{name}</Text>
@@ -217,7 +221,7 @@ export default function AccountScreen({
 
         {restorePending && !loading && !editing && !restoreNoticeHidden && (
           <View style={styles.restoreNotice}>
-            <AppLineIcon name="info" color={ACCOUNT_COLORS.accentText} size={17} />
+            <AppLineIcon name="info" color={COLORS.goldInk} size={17} />
             <Text accessibilityLiveRegion="polite" style={styles.restoreText}>暂时无法恢复上次登录</Text>
             <Pressable
               accessibilityRole="button"
@@ -235,7 +239,7 @@ export default function AccountScreen({
               onPress={() => setRestoreNoticeHidden(true)}
               style={styles.dismissNotice}
             >
-              <AppLineIcon name="close" color={ACCOUNT_COLORS.accentText} size={16} />
+              <AppLineIcon name="close" color={COLORS.goldInk} size={16} />
             </Pressable>
           </View>
         )}
@@ -265,50 +269,28 @@ export default function AccountScreen({
         )}
       </ScrollView>
 
-      <Modal
-        animationType="fade"
-        transparent
+      <BottomSheet
         visible={active && settingsOpen}
-        onRequestClose={() => setSettingsOpen(false)}
+        onClose={() => setSettingsOpen(false)}
+        title="账号设置"
       >
-        <View style={styles.modalBackdrop}>
-          <View
-            accessibilityViewIsModal
-            style={[styles.settingsSheet, {
-              paddingBottom: Math.max(16, insets.bottom),
-              marginTop: insets.top + 12,
-            }]}
-          >
-            <View style={styles.sheetHeader}>
-              <Text accessibilityRole="header" style={styles.settingsTitle}>账号设置</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭账号设置"
-                onPress={() => setSettingsOpen(false)}
-                style={styles.settingsButton}
-              >
-                <AppLineIcon name="close" color={ACCOUNT_COLORS.ink} size={21} />
-              </Pressable>
-            </View>
-            <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
-              {profileReady && (
-                <SettingsAction label={nicknameAction} onPress={beginEditing} disabled={accountDisabled} />
-              )}
-              {restorePending && !user && (
-                <>
-                  <SettingsAction label="重试恢复登录" onPress={retryRestore} disabled={accountDisabled} />
-                  <SettingsAction
-                    label="清除上次登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive
-                  />
-                </>
-              )}
-              {user && (
-                <SettingsAction label="退出登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive />
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+        <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
+          {profileReady && (
+            <SettingsAction label={nicknameAction} onPress={beginEditing} disabled={accountDisabled} />
+          )}
+          {restorePending && !user && (
+            <>
+              <SettingsAction label="重试恢复登录" onPress={retryRestore} disabled={accountDisabled} />
+              <SettingsAction
+                label="清除上次登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive
+              />
+            </>
+          )}
+          {user && (
+            <SettingsAction label="退出登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive />
+          )}
+        </ScrollView>
+      </BottomSheet>
     </View>
   );
 }
@@ -321,15 +303,15 @@ function ProfileButton({ label, onPress, disabled, primary, busy }: {
   busy?: boolean;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled, busy }}
-      disabled={disabled}
+    <AppButton
+      label={label}
       onPress={onPress}
-      style={[styles.profileButton, primary && styles.primaryButton, disabled && styles.disabled]}
-    >
-      <Text style={[styles.profileButtonLabel, primary && styles.primaryLabel]}>{label}</Text>
-    </Pressable>
+      disabled={disabled}
+      busy={busy}
+      tone="dark"
+      variant={primary ? 'primary' : 'ghost'}
+      style={styles.profileButton}
+    />
   );
 }
 
@@ -348,25 +330,21 @@ function SettingsAction({ label, onPress, disabled, destructive }: {
       style={[styles.settingsAction, disabled && styles.disabled]}
     >
       <Text style={[styles.serviceName, destructive && styles.destructive]}>{label}</Text>
-      <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={16} />
+      <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={16} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: ACCOUNT_COLORS.background },
+  screen: { flex: 1, backgroundColor: COLORS.canvas },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
   header: {
     minHeight: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingLeft: 16,
     paddingRight: 8,
-    paddingVertical: 4,
+    borderBottomWidth: 0,
   },
-  title: { color: ACCOUNT_COLORS.ink, fontSize: 26, fontWeight: '800' },
   settingsButton: {
     minWidth: LAYOUT.minTouchTarget,
     minHeight: LAYOUT.minTouchTarget,
@@ -377,7 +355,7 @@ const styles = StyleSheet.create({
   profileCard: {
     padding: 16,
     borderRadius: 18,
-    backgroundColor: ACCOUNT_COLORS.ink,
+    backgroundColor: COLORS.ink,
     gap: 14,
   },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
@@ -388,46 +366,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: ACCOUNT_COLORS.darkOutline,
-    backgroundColor: COLORS.darkAccentSurface,
+    borderColor: COLORS.lineOnStageStrong,
+    backgroundColor: COLORS.stageAccentSurface,
   },
   profileCopy: { flex: 1, gap: 3 },
-  profileName: { color: ACCOUNT_COLORS.onDark, fontSize: 22, fontWeight: '800' },
-  profileDetail: { color: ACCOUNT_COLORS.mutedOnDark, fontSize: 13, lineHeight: 19 },
+  profileName: { color: COLORS.onStage, fontSize: 22, fontWeight: '800' },
+  profileDetail: { color: COLORS.onStageMuted, fontSize: 13, lineHeight: 19 },
   profileActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   signedInActions: { alignSelf: 'flex-start' },
   profileButton: {
     flexBasis: 108,
     flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    minHeight: LAYOUT.minTouchTarget,
-    borderWidth: 1,
-    borderColor: ACCOUNT_COLORS.darkOutline,
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
   },
-  primaryButton: { backgroundColor: ACCOUNT_COLORS.gold, borderColor: ACCOUNT_COLORS.gold, flexGrow: 1.6 },
-  profileButtonLabel: { color: ACCOUNT_COLORS.gold, fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  primaryLabel: { color: ACCOUNT_COLORS.ink },
   input: {
     minHeight: LAYOUT.minTouchTarget,
-    borderColor: ACCOUNT_COLORS.gold,
+    borderColor: COLORS.gold,
     borderWidth: 1,
     borderRadius: 12,
-    color: ACCOUNT_COLORS.onDark,
+    color: COLORS.onStage,
     fontSize: 16,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  formFeedback: { color: ACCOUNT_COLORS.gold, fontSize: 13, lineHeight: 19 },
+  formFeedback: { color: COLORS.gold, fontSize: 13, lineHeight: 19 },
   restoreNotice: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: ACCOUNT_COLORS.noticeBg,
+    backgroundColor: COLORS.noticeSurface,
     borderRadius: 12,
     paddingLeft: 12,
     paddingRight: 3,
@@ -435,7 +402,7 @@ const styles = StyleSheet.create({
   storageNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: ACCOUNT_COLORS.surface,
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     paddingHorizontal: 12,
     gap: 8,
@@ -443,7 +410,7 @@ const styles = StyleSheet.create({
   restoreText: {
     flexBasis: 102,
     flexGrow: 1,
-    color: ACCOUNT_COLORS.ink,
+    color: COLORS.ink,
     fontSize: 13,
     lineHeight: 19,
     paddingVertical: 7,
@@ -456,15 +423,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     flexShrink: 1,
   },
-  noticeActionLabel: { color: ACCOUNT_COLORS.accentText, fontSize: 13, fontWeight: '700' },
+  noticeActionLabel: { color: COLORS.goldInk, fontSize: 13, fontWeight: '700' },
   dismissNotice: {
     width: LAYOUT.minTouchTarget,
     minHeight: LAYOUT.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondary: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, lineHeight: 19, flexShrink: 1 },
-  serviceName: { color: ACCOUNT_COLORS.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  secondary: { color: COLORS.inkMuted, fontSize: 13, lineHeight: 19, flexShrink: 1 },
+  serviceName: { color: COLORS.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(28,27,24,0.48)' },
   settingsSheet: {
     flexShrink: 1,
@@ -473,10 +440,10 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingHorizontal: 16,
     paddingTop: 10,
-    backgroundColor: ACCOUNT_COLORS.surface,
+    backgroundColor: COLORS.surface,
   },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  settingsTitle: { flexShrink: 1, color: ACCOUNT_COLORS.ink, fontSize: 20, fontWeight: '800' },
+  settingsTitle: { flexShrink: 1, color: COLORS.ink, fontSize: 20, fontWeight: '800' },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   settingsAction: {
     minHeight: LAYOUT.minTouchTarget,
@@ -485,9 +452,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: ACCOUNT_COLORS.outline,
+    borderTopColor: COLORS.line,
     paddingVertical: 9,
   },
-  destructive: { color: COLORS.dangerText },
+  destructive: { color: COLORS.danger },
   disabled: { opacity: 0.6 },
 });

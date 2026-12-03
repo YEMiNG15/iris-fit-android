@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useFonts } from 'expo-font';
+import * as Haptics from 'expo-haptics';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { AccessibilityInfo, ActivityIndicator, Alert, BackHandler, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountProvider, useAccount } from './src/account/AccountContext';
@@ -45,16 +52,17 @@ import ProductDetailScreen from './src/screens/ProductDetailScreen';
 import ShopHomeScreen from './src/screens/ShopHomeScreen';
 import TryOnScreen from './src/screens/TryOnScreen';
 import {
-  getDetailEnterAnimation,
-  getTabEnterAnimation,
+  getPushEnterAnimation,
   useAppReducedMotion,
 } from './src/theme/motion';
-import { ACCOUNT_COLORS, COLORS, SPRINGS } from './src/theme/tokens';
+import { COLORS, SPRINGS } from './src/theme/tokens';
 import { resolveInitialTryOnMode } from './src/tryOnMode';
 import { getComparisonProductIds } from './src/tryOn/photoComparison';
 import { usePhotoRecovery } from './src/tryOn/usePhotoRecovery';
 import { useTryOnSettings } from './src/tryOn/useTryOnSettings';
 import type { Product } from './src/types/catalog';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 type ToastState = {
   message: string;
@@ -324,6 +332,7 @@ function IrisFitShell({
           setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(goBack(previous), {
             screen: 'order', orderId: result.order.id, isNewOrder: true,
           })));
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           AccessibilityInfo.announceForAccessibility('模拟下单成功');
           break;
         case 'changed':
@@ -482,7 +491,7 @@ function IrisFitShell({
           />
         </ScreenLayer>
         {favorites && (
-          <ScreenLayer key={favorites.key} active={favorites === top}>
+          <ScreenLayer key={favorites.key} active={favorites === top} entering={getPushEnterAnimation(reducedMotion)}>
             <FavoritesScreen
               productIds={favoriteProductIds}
               storageStatus={commerceStatus}
@@ -498,7 +507,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {activityHistory && (
-          <ScreenLayer key={activityHistory.key} active={activityHistory === top}>
+          <ScreenLayer key={activityHistory.key} active={activityHistory === top} entering={getPushEnterAnimation(reducedMotion)}>
             <ActivityHistoryScreen
               kind={activityHistory.kind}
               entries={activity[activityHistory.kind]}
@@ -512,7 +521,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {top?.screen === 'accountInfo' && (
-          <ScreenLayer key={top.key} active>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <AccountInformationScreen
               kind={top.kind}
               status={activity.status}
@@ -535,7 +544,7 @@ function IrisFitShell({
             <ScreenLayer
               key={entry.key}
               active={entry === top}
-              entering={getDetailEnterAnimation(reducedMotion)}
+              entering={getPushEnterAnimation(reducedMotion)}
             >
               <ProductDetailScreen
                 product={detailProduct}
@@ -555,7 +564,7 @@ function IrisFitShell({
           );
         })}
         {top?.screen === 'tryon' && tryOnProduct && (
-          <ScreenLayer key={top.key} active entering={getTabEnterAnimation(reducedMotion)}>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <TryOnScreen
               product={tryOnProduct}
               accountId={user?.id ?? null}
@@ -586,7 +595,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {top?.screen === 'auth' && (
-          <ScreenLayer key={top.key} active>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <AuthScreen
               configured={configured}
               busy={accountBusy}
@@ -597,7 +606,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {top?.screen === 'addresses' && (
-          <ScreenLayer key={top.key} active>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <AddressBookScreen
               addresses={addresses}
               defaultAddressId={defaultAddressId}
@@ -612,7 +621,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {top?.screen === 'checkout' && (
-          <ScreenLayer key={top.key} active>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <CheckoutScreen
               quote={top.quote}
               excludedCount={top.excludedCount}
@@ -629,7 +638,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {orderHistory && (
-          <ScreenLayer key={orderHistory.key} active={orderHistory === top}>
+          <ScreenLayer key={orderHistory.key} active={orderHistory === top} entering={getPushEnterAnimation(reducedMotion)}>
             <OrderHistoryScreen
               orders={orders}
               storageStatus={commerceStatus}
@@ -641,7 +650,7 @@ function IrisFitShell({
           </ScreenLayer>
         )}
         {top?.screen === 'order' && visibleOrder && (
-          <ScreenLayer key={top.key} active>
+          <ScreenLayer key={top.key} active entering={getPushEnterAnimation(reducedMotion)}>
             <OrderDetailScreen
               order={visibleOrder}
               isNewOrder={top.isNewOrder}
@@ -688,9 +697,24 @@ type ScreenLayerProps = {
 
 function ScreenLayer({ active, tab, entering, children }: ScreenLayerProps) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useAppReducedMotion();
+  const tabOpacity = useSharedValue(active ? 1 : 0);
+
+  useEffect(() => {
+    if (!tab) return;
+    tabOpacity.value = reducedMotion
+      ? (active ? 1 : 0)
+      : withTiming(active ? 1 : 0, { duration: 160 });
+  }, [active, reducedMotion, tab, tabOpacity]);
+
+  const tabStyle = useAnimatedStyle(() => ({
+    opacity: tab ? tabOpacity.value : 1,
+  }));
+
   return (
     <View
       style={[styles.layer, {
+        zIndex: active ? 1 : 0,
         paddingTop: insets.top,
         paddingRight: insets.right,
         paddingBottom: tab ? 0 : insets.bottom,
@@ -700,7 +724,7 @@ function ScreenLayer({ active, tab, entering, children }: ScreenLayerProps) {
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
       accessibilityElementsHidden={!active}
     >
-      <Animated.View style={styles.screenStage} entering={entering}>
+      <Animated.View style={[styles.screenStage, tabStyle]} entering={entering}>
         {children}
       </Animated.View>
     </View>
@@ -722,7 +746,7 @@ function ShopWithCart() {
   if (status === 'loading') {
     return (
       <View style={styles.opening}>
-        <ActivityIndicator color={COLORS.lightAccentWarm} />
+        <ActivityIndicator color={COLORS.goldInk} />
         <Text accessibilityLiveRegion="polite" style={styles.openingText}>正在打开美瞳馆…</Text>
       </View>
     );
@@ -742,6 +766,19 @@ function ShopWithCart() {
 }
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    ArchivoDisplay: require('./assets/fonts/ArchivoDisplay-ExtraBold.ttf'),
+    ArchivoNumeric: require('./assets/fonts/ArchivoNumeric-SemiBold.ttf'),
+  });
+
+  useEffect(() => {
+    if (!fontsLoaded && !fontError) return;
+    if (fontError && __DEV__) console.warn('IrisFitFonts', fontError);
+    void SplashScreen.hideAsync().catch(() => {});
+  }, [fontError, fontsLoaded]);
+
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
@@ -761,20 +798,20 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   accountCanvas: {
-    backgroundColor: ACCOUNT_COLORS.background,
+    backgroundColor: COLORS.canvas,
   },
   opening: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   openingText: {
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     fontSize: 15,
   },
   layer: {

@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     minWidth: LAYOUT.minTouchTarget,
   },
   visibilityLabel: {
-    color: COLORS.lightAccentWarm,
+    color: COLORS.goldInk,
     fontSize: 15,
     fontWeight: '700',
   },

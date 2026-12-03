@@ -6,6 +6,7 @@ import { formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
 import LensPreview from '../components/LensPreview';
 import { OrderButton, OrderScreenHeader, orderStyles } from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
+import { StateView } from '../components/ui';
 import { getProductById } from '../data/catalog';
 import { COLORS, LAYOUT } from '../theme/tokens';
 import { MAX_COMPARISON_PRODUCTS } from '../tryOn/photoComparison';
@@ -48,17 +49,24 @@ export default function FavoritesScreen({
           <Text accessibilityLiveRegion="polite" style={orderStyles.supporting}>正在读取本机收藏…</Text>
         )}
         {storageStatus === 'error' && (
-          <View style={styles.empty}>
-            <Text style={orderStyles.heading}>暂时无法读取收藏</Text>
-            <OrderButton label="重新读取" onPress={onRetry} />
-          </View>
+          <StateView
+            kind="error"
+            icon="heart"
+            title="暂时无法读取收藏"
+            body="本机收藏没有变化，可以重新读取。"
+            actionLabel="重新读取"
+            onAction={onRetry}
+          />
         )}
         {storageStatus === 'ready' && productIds.length === 0 && (
-          <View style={styles.empty}>
-            <Text accessibilityRole="header" style={orderStyles.heading}>还没有收藏</Text>
-            <Text style={orderStyles.supporting}>在商品详情或试戴时收藏款式，下次可以直接找回。</Text>
-            <OrderButton label="去逛商城" onPress={onBrowse} />
-          </View>
+          <StateView
+            kind="empty"
+            icon="heart"
+            title="还没有收藏"
+            body="在商品详情或试戴时收藏款式，下次可以直接找回。"
+            actionLabel="去逛商城"
+            onAction={onBrowse}
+          />
         )}
         {storageStatus === 'ready' && productIds.map((id) => {
           const product = getProductById(productsById, id);
@@ -144,17 +152,17 @@ const styles = StyleSheet.create({
   rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   action: {
     minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 11, paddingVertical: 7,
-    borderRadius: LAYOUT.radiusButton, backgroundColor: COLORS.lightAccentSoft,
+    borderRadius: LAYOUT.radiusButton, backgroundColor: COLORS.surfaceWarm,
   },
-  actionText: { color: COLORS.lightTextPrimary, fontSize: 14, fontWeight: '700' },
-  selected: { backgroundColor: COLORS.darkStageBg },
-  selectedText: { color: COLORS.darkTextPrimary },
+  actionText: { color: COLORS.ink, fontSize: 14, fontWeight: '700' },
+  selected: { backgroundColor: COLORS.stage },
+  selectedText: { color: COLORS.onStage },
   disabled: { opacity: 0.5 },
   remove: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 8 },
-  removeText: { color: COLORS.lightTextSecondary, fontSize: 14, fontWeight: '600' },
+  removeText: { color: COLORS.inkMuted, fontSize: 14, fontWeight: '600' },
   empty: { gap: 14, paddingVertical: 16 },
   footer: {
-    gap: 8, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: COLORS.lightCardBg,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.lightCardBorder,
+    gap: 8, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: COLORS.surface,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
   },
 });

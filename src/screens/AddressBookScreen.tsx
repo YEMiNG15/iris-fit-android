@@ -10,6 +10,7 @@ import {
   type DeliveryAddress,
   type DeliveryAddressInput,
 } from '../orders/orderLogic';
+import { StateView } from '../components/ui';
 import { COLORS, LAYOUT } from '../theme/tokens';
 
 type AddressBookScreenProps = {
@@ -154,7 +155,14 @@ export default function AddressBookScreen({
         ) : (
           <>
             {addresses.length === 0 && (
-              <Text style={orderStyles.supporting}>暂无收货地址。添加后可用于模拟下单。</Text>
+              <StateView
+                kind="empty"
+                icon="pin"
+                title="还没有收货地址"
+                body="添加后可用于模拟下单。"
+                actionLabel="添加收货地址"
+                onAction={() => openEditor()}
+              />
             )}
             {addresses.map((address) => {
               const isDefault = defaultAddressId === address.id;
@@ -198,7 +206,9 @@ export default function AddressBookScreen({
               );
             })}
             {failure && <Text accessibilityLiveRegion="polite" style={orderStyles.feedback}>{failure}</Text>}
-            <OrderButton label={busy ? '正在更新地址…' : '添加收货地址'} onPress={() => openEditor()} busy={busy} />
+            {addresses.length > 0 && (
+              <OrderButton label={busy ? '正在更新地址…' : '添加收货地址'} onPress={() => openEditor()} busy={busy} />
+            )}
           </>
         )}
       </ScrollView>
@@ -212,13 +222,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   activeCard: {
-    borderColor: COLORS.lightAccentWarm,
+    borderColor: COLORS.goldInk,
   },
   addressInfo: {
     gap: 8,
   },
   addressStatus: {
-    color: COLORS.lightAccentWarm,
+    color: COLORS.goldInk,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -236,11 +246,11 @@ const styles = StyleSheet.create({
   actionLabel: {
     fontSize: 15,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   removeLabel: {
     fontSize: 15,
     fontWeight: '700',
-    color: COLORS.dangerText,
+    color: COLORS.danger,
   },
 });

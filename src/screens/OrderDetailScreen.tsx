@@ -1,11 +1,14 @@
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import {
-  OrderAddress, OrderButton, OrderLines, OrderScreenHeader, formatOrderDate, orderStyles,
+  OrderAddress, OrderButton, OrderLines, OrderScreenHeader, ReceiptCard, ReceiptDivider,
+  formatOrderDate, orderStyles,
 } from '../components/OrderScreenParts';
 import { formatPriceCents } from '../data/catalog';
 import type { SimulatedOrder } from '../orders/orderLogic';
-import { COLORS, LAYOUT } from '../theme/tokens';
+import { useAppReducedMotion } from '../theme/motion';
+import { COLORS } from '../theme/tokens';
 
 type OrderDetailScreenProps = {
   order: SimulatedOrder;
@@ -23,6 +26,7 @@ export default function OrderDetailScreen({
 }: OrderDetailScreenProps) {
   const cancelled = order.cancelledAt !== undefined;
   const status = cancelled ? '模拟订单已取消' : isNewOrder ? '模拟下单成功' : '模拟订单已提交';
+  const reducedMotion = useAppReducedMotion();
 
   function confirmCancellation() {
     Alert.alert('取消模拟订单', '取消后，这笔订单会保留在历史记录里。', [
@@ -35,14 +39,15 @@ export default function OrderDetailScreen({
     <View style={orderStyles.screen}>
       <OrderScreenHeader title="订单详情" onBack={onBack} disabled={mutating} />
       <ScrollView style={orderStyles.scroll} contentContainerStyle={orderStyles.content}>
-        <View style={styles.receiptSummary}>
-          <Text accessibilityRole="header" style={styles.status}>
-            {status}
-          </Text>
+        <ReceiptCard style={styles.receiptSummary}>
+          <Animated.View entering={isNewOrder && !reducedMotion ? FadeInDown.duration(240) : undefined}>
+            <Text accessibilityRole="header" style={styles.status}>{status}</Text>
+          </Animated.View>
           <Text style={styles.summaryLabel}>商品合计（{order.totalQuantity} 件）</Text>
           <Text style={styles.summaryAmount}>{formatPriceCents(order.totalCents)}</Text>
+          <ReceiptDivider />
           <Text style={styles.summaryLabel}>此订单仅保存在本机。</Text>
-        </View>
+        </ReceiptCard>
 
         <View style={[orderStyles.panel, styles.receiptMeta]}>
           <Text style={orderStyles.supporting}>订单编号</Text>
@@ -89,22 +94,22 @@ export default function OrderDetailScreen({
 
 const styles = StyleSheet.create({
   receiptSummary: {
-    backgroundColor: COLORS.darkStageBg,
-    borderRadius: LAYOUT.radiusCard,
+    backgroundColor: COLORS.stage,
+    borderColor: COLORS.lineOnStage,
     padding: 20,
     gap: 7,
   },
   status: {
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
     fontSize: 20,
     fontWeight: '800',
   },
   summaryLabel: {
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
     fontSize: 14,
   },
   summaryAmount: {
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
     fontSize: 30,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
@@ -114,7 +119,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   orderId: {
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
@@ -124,8 +129,8 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
-    backgroundColor: COLORS.lightCardBg,
+    borderTopColor: COLORS.line,
+    backgroundColor: COLORS.surface,
   },
   orderActions: {
     gap: 8,

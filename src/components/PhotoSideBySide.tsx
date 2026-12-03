@@ -8,7 +8,7 @@ import type { Product } from '../types/catalog';
 import { Pressable } from './pressable';
 
 const TILE_GAP = 8;
-const THREE_COLUMN_WIDTH = 528;
+const THREE_COLUMN_WIDTH = 340;
 const MAX_FRAME_HEIGHT = 290;
 
 export type SideBySideLens = {
@@ -46,15 +46,10 @@ export default function PhotoSideBySide({
   const viewportWidth = viewport.right - viewport.left;
   const viewportHeight = viewport.bottom - viewport.top;
   const columns = lenses.length === 3 && availableWidth >= THREE_COLUMN_WIDTH ? 3 : 2;
-  const tileWidth = Math.floor((availableWidth - TILE_GAP * (columns - 1)) / columns);
-  const scale = Math.min((tileWidth - 2) / viewportWidth, MAX_FRAME_HEIGHT / viewportHeight);
-  const frame = { width: viewportWidth * scale, height: viewportHeight * scale };
-  const image = {
-    width: referencePhoto.width * scale,
-    height: referencePhoto.height * scale,
-    start: -viewport.left * scale,
-    top: -viewport.top * scale,
-  };
+  const baseTileWidth = Math.floor((availableWidth - TILE_GAP * (columns - 1)) / columns);
+  const tileWidthFor = (index: number) => lenses.length === 3 && columns === 2 && index === 2
+    ? availableWidth
+    : baseTileWidth;
 
   return (
     <View>
@@ -67,7 +62,19 @@ export default function PhotoSideBySide({
         )}
       </View>
       <View style={styles.grid} onLayout={({ nativeEvent }) => setAvailableWidth(nativeEvent.layout.width)}>
-        {scale > 0 && Number.isFinite(scale) && lenses.map(({ product, photo, pending, error, canRetry }) => {
+        {baseTileWidth > 0 && lenses.map(({ product, photo, pending, error, canRetry }, index) => {
+          const tileWidth = tileWidthFor(index);
+          const scale = tileWidth > 0
+            ? Math.min((tileWidth - 2) / viewportWidth, MAX_FRAME_HEIGHT / viewportHeight)
+            : 0;
+          if (!(scale > 0) || !Number.isFinite(scale)) return null;
+          const frame = { width: viewportWidth * scale, height: viewportHeight * scale };
+          const image = {
+            width: referencePhoto.width * scale,
+            height: referencePhoto.height * scale,
+            start: -viewport.left * scale,
+            top: -viewport.top * scale,
+          };
           const selected = product.id === selectedProductId;
           const status = pending ? '正在生成效果' : error ?? (!photo ? '等待试戴效果' : undefined);
 
@@ -143,20 +150,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: 8,
   },
-  viewLabel: { color: COLORS.darkTextSecondary, fontSize: 13, fontWeight: '600' },
+  viewLabel: { color: COLORS.onStageMuted, fontSize: 13, fontWeight: '600' },
   cropButton: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 6 },
-  action: { color: COLORS.darkAccent, fontWeight: '700', fontSize: 13 },
+  action: { color: COLORS.gold, fontWeight: '700', fontSize: 13 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: TILE_GAP },
   tile: {
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
+    borderColor: COLORS.lineOnStage,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: COLORS.darkCardBg,
+    backgroundColor: COLORS.stageRaised,
   },
-  selectedTile: { borderColor: COLORS.darkAccent },
+  selectedTile: { borderColor: COLORS.gold },
   productButton: { minHeight: LAYOUT.minTouchTarget },
-  imageArea: { alignItems: 'center', backgroundColor: COLORS.darkStageBg },
+  imageArea: { alignItems: 'center', backgroundColor: COLORS.stage },
   // Image coordinates use the reference photo's physical left origin in every locale.
   frame: { direction: 'ltr', overflow: 'hidden' },
   image: { position: 'absolute' },
@@ -167,7 +174,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     backgroundColor: 'rgba(23,22,21,0.72)',
   },
-  placeholderText: { color: COLORS.darkTextSecondary, fontSize: 12, textAlign: 'center' },
+  placeholderText: { color: COLORS.onStageMuted, fontSize: 12, textAlign: 'center' },
   caption: {
     minHeight: LAYOUT.minTouchTarget,
     flexDirection: 'row',
@@ -177,15 +184,15 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   swatch: { width: 8, height: 8, borderRadius: 4 },
-  name: { flex: 1, color: COLORS.darkTextPrimary, fontSize: 13, fontWeight: '700' },
-  selectedName: { color: COLORS.darkAccent },
+  name: { flex: 1, color: COLORS.onStage, fontSize: 13, fontWeight: '700' },
+  selectedName: { color: COLORS.gold },
   errorArea: {
     paddingHorizontal: 9,
     paddingTop: 7,
     paddingBottom: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.darkCardBorder,
+    borderTopColor: COLORS.lineOnStage,
   },
-  errorText: { color: COLORS.darkTextSecondary, fontSize: 12 },
+  errorText: { color: COLORS.onStageMuted, fontSize: 12 },
   retryButton: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center' },
 });

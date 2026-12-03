@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import Animated, { useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCatalog } from '../catalog/CatalogContext';
@@ -21,6 +21,7 @@ import CatalogSkeleton from '../components/CatalogSkeleton';
 import LensPreview from '../components/LensPreview';
 import Pagination from '../components/pagination';
 import { Pressable } from '../components/pressable';
+import { Collapsible } from '../components/ui';
 import { ScaleCarousel, type ScaleCarouselHandle } from '../components/scale-carousel';
 import {
   getFeaturedProducts,
@@ -28,11 +29,10 @@ import {
   resolveFeaturedIndex,
 } from '../data/catalog';
 import {
-  getCardEnterAnimation,
   getListLayoutTransition,
   useAppReducedMotion,
 } from '../theme/motion';
-import { COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, FONTS, LAYOUT } from '../theme/tokens';
 import type { CategoryId, Product } from '../types/catalog';
 
 type ShopHomeScreenProps = {
@@ -143,13 +143,12 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
   }
 
   const layoutTransition = getListLayoutTransition(reducedMotion || hasDiscovery);
-  const cardEnterAnimation = getCardEnterAnimation(reducedMotion || hasDiscovery);
   const showInitialSkeleton =
     !catalog && (!hydrated || syncStatus === 'bootstrapping' || refreshing);
 
   const statusMeta = useMemo(() => {
     if (syncStatus === 'bootstrapping' || syncStatus === 'syncing') {
-      return { dot: COLORS.darkAccent, label: '正在同步云端目录' };
+      return { dot: COLORS.gold, label: '正在同步云端目录' };
     }
     if (syncStatus === 'ready' && catalog) {
       return { dot: '#7CE39B', label: `云端已同步 · ${catalog.revision}` };
@@ -173,9 +172,9 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
         <RefreshControl
           refreshing={refreshing && catalog !== null}
           onRefresh={() => void handleManualRefresh()}
-          tintColor={COLORS.lightAccentWarm}
-          colors={[COLORS.darkStageBg]}
-          progressBackgroundColor={COLORS.lightCardBg}
+          tintColor={COLORS.goldInk}
+          colors={[COLORS.stage]}
+          progressBackgroundColor={COLORS.surface}
         />
       }
     >
@@ -197,7 +196,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
           <Text style={styles.brandSeries}>端侧试戴</Text>
         </View>
         <Text accessibilityRole="header" style={styles.title}>
-          Iris Fit 美瞳馆
+          <Text style={styles.titleLatin}>Iris Fit</Text>{' 美瞳馆'}
         </Text>
         <Text style={styles.subtitle}>
           下拉刷新。照片试戴和实时预览仅在本机处理。
@@ -308,7 +307,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                   activeIndex={featuredIndex}
                   pageProgress={pageProgress}
                   totalItems={featuredProducts.length}
-                  activeColor={COLORS.lightTextPrimary}
+                  activeColor={COLORS.ink}
                   inactiveColor="#8B8174"
                   availableWidth={width - insets.left - insets.right - 32}
                   itemLabels={featuredProducts.map((product) => product.name)}
@@ -324,7 +323,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                 <TextInput
                   accessibilityLabel="搜索商品"
                   placeholder="搜索名称、色系或关键词"
-                  placeholderTextColor={COLORS.lightTextSecondary}
+                  placeholderTextColor={COLORS.inkMuted}
                   style={styles.searchInput}
                   value={discovery.query}
                   maxLength={80}
@@ -362,7 +361,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                 </Text>
               </Pressable>
             </View>
-            {showFilters && (
+            <Collapsible open={showFilters}>
               <View style={styles.filterPanel}>
                 <DiscoveryFacet
                   label="色系" options={options.colors} value={discovery.color}
@@ -395,11 +394,14 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                   </Pressable>
                 </View>
               </View>
-            )}
+            </Collapsible>
           </View>
 
 
-          <View style={styles.catalogSection}>
+          <Animated.View
+            style={styles.catalogSection}
+            entering={reducedMotion ? undefined : FadeIn.duration(200)}
+          >
             <View style={styles.catalogStickyHeader}>
               <View style={[styles.sectionHeader, styles.catalogSectionHeader]}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>
@@ -448,7 +450,6 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                   visibleProducts.map((product) => (
                     <Animated.View
                       key={product.id}
-                      entering={cardEnterAnimation}
                       layout={layoutTransition}
                     >
                       <Pressable
@@ -487,7 +488,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                 )}
               </View>
             </View>
-          </View>
+          </Animated.View>
         </>
       )}
     </ScrollView>
@@ -538,7 +539,7 @@ function DiscoveryFacet<Value extends string | number>({ label, options, value, 
 const styles = StyleSheet.create({
   scroll: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   content: {
     paddingTop: 14,
@@ -561,7 +562,7 @@ const styles = StyleSheet.create({
     minHeight: LAYOUT.minTouchTarget,
     minWidth: LAYOUT.minTouchTarget,
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     paddingHorizontal: 12,
     paddingVertical: 5,
   },
@@ -569,10 +570,10 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.darkAccent,
+    backgroundColor: COLORS.gold,
   },
   brandBadgeText: {
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.3,
@@ -580,25 +581,29 @@ const styles = StyleSheet.create({
   brandSeries: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.lightAccentWarm,
+    color: COLORS.goldInk,
   },
   title: {
     fontSize: 30,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
     letterSpacing: -0.4,
+  },
+  titleLatin: {
+    fontFamily: FONTS.display,
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: 13,
     lineHeight: 19,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   emptyStage: {
     marginHorizontal: 16,
     borderRadius: 24,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
+    borderColor: COLORS.lineOnStage,
     paddingHorizontal: 22,
     paddingVertical: 30,
     alignItems: 'center',
@@ -608,32 +613,32 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: COLORS.darkAccentSurface,
+    backgroundColor: COLORS.stageAccentSurface,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
   emptyOrbGlyph: {
     fontSize: 28,
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
   },
   emptyTitle: {
     fontSize: 20,
     fontWeight: '800',
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
     textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 13,
     lineHeight: 20,
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
     textAlign: 'center',
   },
   retryButton: {
     marginTop: 6,
     minHeight: 48,
     borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.darkCtaBg,
+    backgroundColor: COLORS.onStage,
     paddingHorizontal: 22,
     paddingVertical: 12,
     alignItems: 'center',
@@ -642,7 +647,7 @@ const styles = StyleSheet.create({
   retryButtonText: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.darkCtaText,
+    color: COLORS.stage,
   },
   showcaseSection: {
     gap: 8,
@@ -655,18 +660,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
     borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
   },
-  searchFieldFocused: { borderColor: COLORS.lightAccentWarm },
+  searchFieldFocused: { borderColor: COLORS.goldInk },
   searchInput: {
     flex: 1,
     minWidth: 0,
     minHeight: LAYOUT.minTouchTarget,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
     fontSize: 14,
   },
   clearSearch: {
@@ -675,7 +680,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  clearSearchText: { fontSize: 22, color: COLORS.lightTextSecondary },
+  clearSearchText: { fontSize: 22, color: COLORS.inkMuted },
   filterToggle: {
     minHeight: LAYOUT.minTouchTarget,
     minWidth: LAYOUT.minTouchTarget,
@@ -685,22 +690,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: LAYOUT.radiusButton,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    backgroundColor: COLORS.lightCardBg,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surface,
   },
-  filterToggleActive: { backgroundColor: COLORS.darkStageBg, borderColor: COLORS.darkStageBg },
-  filterToggleText: { color: COLORS.lightTextPrimary, fontWeight: '700', textAlign: 'center' },
-  filterToggleTextActive: { color: COLORS.darkTextPrimary },
+  filterToggleActive: { backgroundColor: COLORS.stage, borderColor: COLORS.stage },
+  filterToggleText: { color: COLORS.ink, fontWeight: '700', textAlign: 'center' },
+  filterToggleTextActive: { color: COLORS.onStage },
   filterPanel: {
     borderRadius: LAYOUT.radiusCard,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    backgroundColor: COLORS.lightCardBg,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surface,
     padding: 12,
     gap: 12,
   },
   facet: { gap: 5 },
-  facetLabel: { color: COLORS.lightTextPrimary, fontSize: 13, fontWeight: '700' },
+  facetLabel: { color: COLORS.ink, fontSize: 13, fontWeight: '700' },
   facetChoices: { gap: 6, alignItems: 'stretch' },
   facetChoice: {
     minHeight: LAYOUT.minTouchTarget,
@@ -712,12 +717,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
   },
-  facetChoiceSelected: { backgroundColor: COLORS.darkStageBg },
-  facetChoiceText: { color: COLORS.lightTextPrimary, fontSize: 13, fontWeight: '600' },
-  facetChoiceTextSelected: { color: COLORS.darkTextPrimary },
-  facetSwatch: { width: 12, height: 12, borderRadius: 6, borderWidth: 1, borderColor: COLORS.lightCardBorder },
+  facetChoiceSelected: { backgroundColor: COLORS.stage },
+  facetChoiceText: { color: COLORS.ink, fontSize: 13, fontWeight: '600' },
+  facetChoiceTextSelected: { color: COLORS.onStage },
+  facetSwatch: { width: 12, height: 12, borderRadius: 6, borderWidth: 1, borderColor: COLORS.line },
   filterActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'stretch' },
   resetFilters: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 10 },
   showResults: {
@@ -727,9 +732,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
   },
-  showResultsText: { color: COLORS.darkTextPrimary, textAlign: 'center', fontWeight: '700' },
+  showResultsText: { color: COLORS.onStage, textAlign: 'center', fontWeight: '700' },
   catalogSection: {
     gap: 10,
   },
@@ -747,18 +752,18 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 19,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   sectionHint: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   heroCard: {
     borderRadius: 24,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
+    borderColor: COLORS.lineOnStage,
     padding: 18,
     gap: 12,
   },
@@ -769,24 +774,24 @@ const styles = StyleSheet.create({
   },
   heroBadge: {
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.darkAccentSurface,
+    backgroundColor: COLORS.stageAccentSurface,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   heroBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
   },
   heroTone: {
     flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
   },
   heroToneRow: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 },
   heroToneDot: {
-    width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: COLORS.darkTextSecondary,
+    width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: COLORS.onStageMuted,
   },
   heroStage: {
     alignItems: 'center',
@@ -799,12 +804,12 @@ const styles = StyleSheet.create({
   heroName: {
     fontSize: 20,
     fontWeight: '800',
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
   },
   heroSubtitle: {
     fontSize: 13,
     lineHeight: 18,
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
   },
   heroFooter: {
     flexDirection: 'row',
@@ -817,17 +822,18 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 21,
     fontWeight: '800',
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
+    fontFamily: FONTS.numeric,
   },
   heroSpec: {
     fontSize: 11,
     fontWeight: '600',
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
   },
   heroCta: {
     minHeight: LAYOUT.minTouchTarget,
     borderRadius: 14,
-    backgroundColor: COLORS.darkCtaBg,
+    backgroundColor: COLORS.onStage,
     paddingHorizontal: 16,
     paddingVertical: 10,
     alignItems: 'center',
@@ -836,12 +842,12 @@ const styles = StyleSheet.create({
   heroCtaText: {
     fontSize: 13,
     fontWeight: '800',
-    color: COLORS.darkCtaText,
+    color: COLORS.stage,
   },
   catalogStickyHeader: {
     gap: 10,
     zIndex: 2,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   chipsScrollContent: {
     paddingHorizontal: 16,
@@ -858,9 +864,9 @@ const styles = StyleSheet.create({
   },
   emptyCategoryCard: {
     borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
     paddingVertical: 26,
     paddingHorizontal: 12,
     alignItems: 'center',
@@ -869,7 +875,7 @@ const styles = StyleSheet.create({
   emptyCategoryText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     textAlign: 'center',
   },
   emptyReset: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 12 },
@@ -878,10 +884,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
     borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     padding: 14,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
   },
   productBody: {
     flex: 1,
@@ -897,19 +903,20 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   price: {
     fontSize: 17,
     fontWeight: '800',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
     flexShrink: 1,
     textAlign: 'right',
+    fontFamily: FONTS.numeric,
   },
   productSubtitle: {
     fontSize: 13,
     lineHeight: 18,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   tagRow: {
     flexDirection: 'row',
@@ -919,13 +926,13 @@ const styles = StyleSheet.create({
   },
   metaBadge: {
     borderRadius: 8,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
   metaBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
 });

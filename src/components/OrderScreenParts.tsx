@@ -1,31 +1,27 @@
-import type { ComponentRef, Ref } from 'react';
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import type { ComponentRef, ReactNode, Ref } from 'react';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
 
 import { formatPriceCents } from '../data/catalog';
 import type { DeliveryAddress, OrderLine } from '../orders/orderLogic';
-import { COLORS, LAYOUT } from '../theme/tokens';
-import { Pressable } from './pressable';
+import { COLORS, CONTROL, RADIUS, SPACE, TYPE } from '../theme/tokens';
+import AppButton from './ui/AppButton';
+import AppField from './ui/AppField';
+import ScreenHeader from './ui/ScreenHeader';
 
 export function OrderScreenHeader({ title, onBack, disabled }: {
   title: string;
   onBack: () => void;
   disabled?: boolean;
 }) {
-  return (
-    <View style={orderStyles.header}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="返回"
-        onPress={onBack}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        style={orderStyles.back}
-      >
-        <Text style={[orderStyles.backText, disabled && orderStyles.disabled]}>‹ 返回</Text>
-      </Pressable>
-      <Text accessibilityRole="header" style={orderStyles.headerTitle}>{title}</Text>
-    </View>
-  );
+  return <ScreenHeader title={title} onBack={onBack} disabled={disabled} />;
 }
 
 export function OrderButton({ label, onPress, secondary, disabled, busy }: {
@@ -36,24 +32,26 @@ export function OrderButton({ label, onPress, secondary, disabled, busy }: {
   busy?: boolean;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ busy, disabled: disabled || busy }}
-      disabled={disabled || busy}
+    <AppButton
+      label={label}
       onPress={onPress}
-      style={[
-        orderStyles.button,
-        secondary && orderStyles.secondaryButton,
-        (disabled || busy) && orderStyles.inactiveButton,
-      ]}
-    >
-      <Text style={[
-        orderStyles.buttonLabel,
-        secondary && orderStyles.secondaryLabel,
-        (disabled || busy) && orderStyles.inactiveButtonLabel,
-      ]}>{label}</Text>
-    </Pressable>
+      variant={secondary ? 'secondary' : 'primary'}
+      disabled={disabled}
+      busy={busy}
+      fullWidth
+    />
   );
+}
+
+export function ReceiptCard({ children, style }: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return <View style={[orderStyles.receipt, style]}>{children}</View>;
+}
+
+export function ReceiptDivider() {
+  return <View style={orderStyles.receiptDivider} />;
 }
 
 export function OrderLines({ lines }: { lines: readonly OrderLine[] }) {
@@ -104,89 +102,87 @@ export function OrderInput({ label, error, inputRef, style, ...props }: TextInpu
   error?: string;
   inputRef?: Ref<ComponentRef<typeof TextInput>>;
 }) {
-  return (
-    <View style={orderStyles.field}>
-      <Text style={orderStyles.lineName}>{label}</Text>
-      <TextInput
-        ref={inputRef}
-        accessibilityLabel={label}
-        placeholderTextColor={COLORS.lightTextSecondary}
-        {...props}
-        style={[orderStyles.input, props.multiline && orderStyles.multilineInput, error && orderStyles.inputError, style]}
-      />
-      {error && <Text accessibilityLiveRegion="polite" style={orderStyles.feedback}>{error}</Text>}
-    </View>
-  );
+  return <AppField label={label} error={error} inputRef={inputRef} style={style} {...props} />;
 }
 
 export const orderStyles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   scroll: {
     flex: 1,
   },
   content: {
-    padding: 16,
-    paddingBottom: 24,
-    gap: 16,
+    padding: SPACE.lg,
+    paddingBottom: SPACE.xxl,
+    gap: SPACE.lg,
   },
   header: {
-    minHeight: 56,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
+    minHeight: CONTROL.header,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.xs,
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
+    gap: SPACE.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightCardBorder,
+    borderBottomColor: COLORS.line,
   },
   back: {
-    minHeight: LAYOUT.minTouchTarget,
-    minWidth: LAYOUT.minTouchTarget,
+    minHeight: CONTROL.touch,
+    minWidth: CONTROL.touch,
     justifyContent: 'center',
   },
   backText: {
-    color: COLORS.lightTextSecondary,
-    fontSize: 15,
-    fontWeight: '700',
+    ...TYPE.bodyStrong,
+    color: COLORS.inkMuted,
   },
   headerTitle: {
-    color: COLORS.lightTextPrimary,
-    fontSize: 20,
-    fontWeight: '800',
+    ...TYPE.title,
+    color: COLORS.ink,
     flex: 1,
-    paddingVertical: 4,
+    paddingVertical: SPACE.xs,
   },
   heading: {
-    color: COLORS.lightTextPrimary,
-    fontSize: 17,
-    fontWeight: '800',
+    ...TYPE.section,
+    color: COLORS.ink,
   },
   supporting: {
-    color: COLORS.lightTextSecondary,
-    fontSize: 14,
+    ...TYPE.body,
+    color: COLORS.inkMuted,
   },
   panel: {
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightCardBg,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.surface,
     overflow: 'hidden',
   },
+  receipt: {
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.surface,
+    overflow: 'hidden',
+  },
+  receiptDivider: {
+    borderTopWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.lineStrong,
+    marginHorizontal: SPACE.lg,
+  },
   field: {
-    gap: 6,
+    gap: SPACE.xs + 2,
   },
   input: {
-    minHeight: LAYOUT.minTouchTarget,
+    minHeight: CONTROL.field,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.lightCardBg,
-    color: COLORS.lightTextPrimary,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    color: COLORS.ink,
     fontSize: 16,
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACE.md,
     paddingVertical: 10,
   },
   multilineInput: {
@@ -194,16 +190,16 @@ export const orderStyles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   inputError: {
-    borderColor: COLORS.dangerText,
+    borderColor: COLORS.danger,
   },
   addressCopy: {
-    gap: 6,
+    gap: SPACE.xs + 2,
   },
   addressContact: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'baseline',
-    gap: 8,
+    gap: SPACE.sm,
   },
   addressName: {
     flexShrink: 1,
@@ -213,73 +209,70 @@ export const orderStyles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    columnGap: 16,
-    rowGap: 8,
-    padding: 16,
+    columnGap: SPACE.lg,
+    rowGap: SPACE.sm,
+    padding: SPACE.lg,
   },
   lineInfo: {
     flexBasis: 140,
     flexGrow: 1,
     flexShrink: 1,
-    gap: 4,
+    gap: SPACE.xs,
   },
   lineName: {
-    color: COLORS.lightTextPrimary,
-    fontSize: 16,
-    fontWeight: '700',
+    ...TYPE.bodyStrong,
+    color: COLORS.ink,
   },
   lineSubtotal: {
-    color: COLORS.lightTextPrimary,
-    fontSize: 16,
-    fontWeight: '800',
+    ...TYPE.bodyStrong,
+    color: COLORS.ink,
     fontVariant: ['tabular-nums'],
   },
   divider: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
+    borderTopColor: COLORS.line,
   },
   button: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: LAYOUT.minTouchTarget,
-    borderRadius: LAYOUT.radiusButton,
-    backgroundColor: COLORS.darkStageBg,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    minHeight: CONTROL.touch,
+    borderRadius: RADIUS.control,
+    backgroundColor: COLORS.stage,
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
   },
   buttonLabel: {
-    color: COLORS.darkTextPrimary,
-    fontSize: 15,
-    fontWeight: '800',
+    ...TYPE.bodyStrong,
+    color: COLORS.onStage,
     textAlign: 'center',
   },
   secondaryButton: {
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceMuted,
   },
   secondaryLabel: {
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   inactiveButton: {
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
   },
   inactiveButtonLabel: {
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   disabled: {
-    opacity: 0.56,
+    opacity: 0.55,
   },
   empty: {
     flexGrow: 1,
     alignItems: 'stretch',
     justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 24,
+    gap: SPACE.md,
+    paddingHorizontal: SPACE.xxl,
   },
   centered: {
     textAlign: 'center',
   },
   feedback: {
-    color: COLORS.dangerText,
-    fontSize: 14,
+    ...TYPE.caption,
+    color: COLORS.danger,
   },
 });

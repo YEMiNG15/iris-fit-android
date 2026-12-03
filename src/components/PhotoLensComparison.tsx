@@ -1,23 +1,25 @@
 import { useState } from 'react';
-import { FlatList, Modal, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { COLORS, LAYOUT, SPRINGS } from '../theme/tokens';
+import { COLORS, CONTROL, RADIUS, SPACE, SPRINGS, TYPE } from '../theme/tokens';
 import { MAX_COMPARISON_PRODUCTS } from '../tryOn/photoComparison';
 import type { Product } from '../types/catalog';
 import { Pressable } from './pressable';
+import { AppButton, BottomSheet, SegmentedControl } from './ui';
 
-export type PhotoComparisonLayout = 'parallel' | 'original';
-const layouts = [
-  { id: 'parallel', label: '并排对比' },
+export type PhotoComparisonLayout = 'wipe' | 'parallel' | 'original';
+const layouts: ReadonlyArray<{ id: PhotoComparisonLayout; label: string }> = [
+  { id: 'wipe', label: '双款擦除' },
+  { id: 'parallel', label: '多款并排' },
   { id: 'original', label: '原图对比' },
-] as const;
+];
 
 type PhotoLensComparisonProps = {
   products: readonly Product[];
   selectedProducts: readonly Product[];
   favoriteIds: readonly string[];
   activeProductId: string | null;
+  secondaryProductId?: string | null;
   pendingProductId: string | null;
   layout: PhotoComparisonLayout;
   showProductTabs: boolean;
@@ -27,10 +29,9 @@ type PhotoLensComparisonProps = {
 };
 
 export default function PhotoLensComparison({
-  products, selectedProducts, favoriteIds, activeProductId, pendingProductId,
-  layout, showProductTabs, onChangeLayout, onSelect, onToggle,
+  products, selectedProducts, favoriteIds, activeProductId, secondaryProductId,
+  pendingProductId, layout, showProductTabs, onChangeLayout, onSelect, onToggle,
 }: PhotoLensComparisonProps) {
-  const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
   const selectedIds = selectedProducts.map(product => product.id);
   const hasComparison = selectedIds.length > 1;
@@ -45,190 +46,245 @@ export default function PhotoLensComparison({
   return (
     <View style={hasComparison ? styles.panel : undefined}>
       <View style={styles.heading}>
-        {hasComparison && <Text accessibilityRole="header" style={styles.title}>对比款式</Text>}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hasComparison ? '编辑对比款式' : '添加款式对比'}
-          onPress={() => setEditing(true)}
-          style={[styles.edit, !hasComparison && styles.add]}
-        >
-          <Text style={styles.editText}>{hasComparison ? '编辑款式' : '+ 添加款式对比'}</Text>
-        </Pressable>
+        <View style={styles.titleBlock}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {hasComparison ? '对比款式' : '款式对比'}
+          </Text>
+          <Text style={styles.meta}>
+            {hasComparison
+              ? `已选 ${selectedIds.length} 款${layout === 'wipe' ? ' · 选 B 款切换擦除对象' : ''}`
+              : '选两款或以上，在同一张照片上比较'}
+          </Text>
+        </View>
+        {hasComparison && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="编辑对比款式"
+            onPress={() => setEditing(true)}
+            style={styles.edit}
+          >
+            <Text style={styles.editText}>编辑款式</Text>
+          </Pressable>
+        )}
       </View>
+
       {hasComparison && (
-        <View style={[styles.layouts, showProductTabs && styles.layoutsBeforeTabs]} accessibilityRole="tablist">
-          {layouts.map(({ id, label }) => (
-            <Pressable
-              key={id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: layout === id }}
-              onPress={() => onChangeLayout(id)}
-              style={[styles.layoutButton, layout === id && styles.layoutSelected]}
-            >
-              <Text style={[styles.layoutLabel, layout === id && styles.layoutLabelSelected]}>{label}</Text>
-            </Pressable>
-          ))}
+        <SegmentedControl
+          options={layouts}
+          value={layout}
+          onChange={(id) => onChangeLayout(id as PhotoComparisonLayout)}
+          accessibilityLabel="对比方式"
+        />
+      )}
+
+      {hasComparison && showProductTabs && (
+        <View style={styles.railBlock}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.rail}
+            accessibilityRole="tablist"
+          >
+            {selectedProducts.map(product => {
+              const isPrimary = product.id === activeProductId;
+              const isSecondary = product.id === secondaryProductId;
+              const pending = product.id === pendingProductId;
+              const marked = layout === 'wipe';
+              return (
+                <Pressable
+                  key={product.id}
+                  accessibilityRole="tab"
+                  accessibilityLabel={`${product.name}${isPrimary ? '，A 款' : isSecondary ? '，B 款' : ''}`}
+                  accessibilityState={{ selected: isPrimary || isSecondary, busy: pending, disabled: marked && isPrimary }}
+                  disabled={marked && isPrimary}
+                  feedback={{ haptic: true, hapticType: 'selection' }}
+                  pressAnimation={{ scale: 0.96, useSpring: true, ...SPRINGS.snappy }}
+                  onPress={() => onSelect(product.id)}
+                  style={[
+                    styles.chip,
+                    isPrimary && styles.chipPrimary,
+                    isSecondary && styles.chipSecondary,
+                    pending && styles.chipPending,
+                  ]}
+                >
+                  {marked && (isPrimary || isSecondary) && (
+                    <Text style={[styles.slot, isPrimary ? styles.slotPrimary : styles.slotSecondary]}>
+                      {isPrimary ? 'A' : 'B'}
+                    </Text>
+                  )}
+                  <View style={[styles.color, { backgroundColor: product.swatchHex, borderColor: product.ringHex }]} />
+                  <Text numberOfLines={1} style={[
+                    styles.chipText,
+                    isPrimary && styles.chipTextPrimary,
+                    isSecondary && styles.chipTextSecondary,
+                  ]}>
+                    {product.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
       )}
-      {hasComparison && showProductTabs && <View style={styles.swatches} accessibilityRole="tablist">
-        {selectedProducts.map(product => {
-          const active = product.id === activeProductId;
-          const pending = product.id === pendingProductId;
-          return (
-            <Pressable
-              key={product.id}
-              accessibilityRole="tab"
-              accessibilityLabel={product.name}
-              accessibilityState={{ selected: active, busy: pending }}
-              feedback={{ haptic: true, hapticType: 'selection' }}
-              pressAnimation={{ scale: 0.96, useSpring: true, ...SPRINGS.snappy }}
-              onPress={() => onSelect(product.id)}
-              style={[styles.swatch, active && styles.swatchActive, pending && styles.swatchPending]}
-            >
-              <View style={[styles.color, { backgroundColor: product.swatchHex, borderColor: product.ringHex }]} />
-              <Text numberOfLines={2} style={[styles.swatchText, active && styles.swatchTextActive]}>
-                {product.name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>}
 
-      {editing && (
-        <Modal transparent animationType="fade" onRequestClose={() => setEditing(false)}>
-          <View style={styles.modal}>
-            <View style={[styles.sheet, { paddingBottom: Math.max(18, insets.bottom) }]} accessibilityViewIsModal>
-              <View style={styles.sheetHeading}>
-                <View style={styles.sheetIntro}>
-                  <Text accessibilityRole="header" style={styles.sheetTitle}>选择对比款式</Text>
-                  <Text accessibilityLiveRegion="polite" style={styles.meta}>
-                    {full
-                      ? '已选满，移除一款后可继续添加'
-                      : `已选 ${selectedIds.length} / ${MAX_COMPARISON_PRODUCTS} 款`}
+      {!hasComparison && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="添加款式对比"
+          onPress={() => setEditing(true)}
+          style={styles.addSlot}
+        >
+          <Text style={styles.addMark}>+</Text>
+          <Text style={styles.addText}>添加另一款，开始同图对比</Text>
+        </Pressable>
+      )}
+
+      <BottomSheet
+        visible={editing}
+        onClose={() => setEditing(false)}
+        title="选择对比款式"
+        footer={(
+          <AppButton label="完成" onPress={() => setEditing(false)} fullWidth />
+        )}
+      >
+        <Text accessibilityLiveRegion="polite" style={styles.meta}>
+          {full
+            ? '已选满，移除一款后可继续添加'
+            : `已选 ${selectedIds.length} / ${MAX_COMPARISON_PRODUCTS} 款`}
+        </Text>
+        <FlatList
+          data={choices}
+          keyExtractor={product => product.id}
+          style={styles.list}
+          renderItem={({ item }) => {
+            const base = item.id === baseId;
+            const checked = selectedIds.includes(item.id);
+            const disabled = base || (full && !checked);
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel={base ? `${item.name}，初始款式` : item.name}
+                accessibilityState={{ checked, disabled }}
+                disabled={disabled}
+                onPress={() => onToggle(item.id)}
+                style={[styles.option, disabled && !base && styles.optionDisabled]}
+              >
+                <View style={[styles.color, { backgroundColor: item.swatchHex, borderColor: item.ringHex }]} />
+                <View style={styles.optionCopy}>
+                  <Text style={styles.optionName}>{item.name}</Text>
+                  <Text style={styles.meta}>
+                    {base ? '初始款式' : favoriteIds.includes(item.id) ? `${item.toneLabel} · 已收藏` : item.toneLabel}
                   </Text>
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setEditing(false)}
-                  style={styles.done}
-                >
-                  <Text style={styles.doneText}>完成</Text>
-                </Pressable>
-              </View>
-              <FlatList
-                data={choices}
-                keyExtractor={product => product.id}
-                style={styles.list}
-                renderItem={({ item }) => {
-                  const base = item.id === baseId;
-                  const checked = selectedIds.includes(item.id);
-                  const disabled = base || (full && !checked);
-                  return (
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={base ? `${item.name}，初始款式` : item.name}
-                      accessibilityState={{ checked, disabled }}
-                      disabled={disabled}
-                      onPress={() => onToggle(item.id)}
-                      style={[styles.option, disabled && !base && styles.optionDisabled]}
-                    >
-                      <View style={[styles.color, { backgroundColor: item.swatchHex, borderColor: item.ringHex }]} />
-                      <View style={styles.optionCopy}>
-                        <Text style={styles.optionName}>{item.name}</Text>
-                        <Text style={styles.meta}>
-                          {base ? '初始款式' : favoriteIds.includes(item.id) ? `${item.toneLabel} · 已收藏` : item.toneLabel}
-                        </Text>
-                      </View>
-                      <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                        {checked && <Text style={styles.checkmark}>✓</Text>}
-                      </View>
-                    </Pressable>
-                  );
-                }}
-              />
-            </View>
-          </View>
-        </Modal>
-      )}
+                <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
+                  {checked && <Text style={styles.checkmark}>✓</Text>}
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+      </BottomSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   panel: {
-    borderRadius: 14,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    paddingHorizontal: 10,
-    paddingBottom: 10,
-    backgroundColor: COLORS.lightCardBg,
+    borderColor: COLORS.line,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.sm,
+    gap: SPACE.sm,
+    backgroundColor: COLORS.surface,
   },
   heading: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACE.sm,
     paddingLeft: 2,
   },
-  title: { flexShrink: 1, color: COLORS.lightTextPrimary, fontSize: 15, fontWeight: '800' },
+  titleBlock: { flex: 1, gap: 2 },
+  title: { ...TYPE.section, color: COLORS.ink },
+  meta: { ...TYPE.caption, color: COLORS.inkMuted },
   edit: {
-    minHeight: LAYOUT.minTouchTarget, minWidth: LAYOUT.minTouchTarget, paddingHorizontal: 4,
-    alignItems: 'center', justifyContent: 'center',
+    minHeight: CONTROL.touch,
+    minWidth: CONTROL.touch,
+    paddingHorizontal: SPACE.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  add: { paddingHorizontal: 12 },
-  editText: { color: COLORS.lightAccentWarm, fontSize: 13, fontWeight: '700' },
-  layouts: { flexDirection: 'row', gap: 5, padding: 3, backgroundColor: COLORS.lightBg, borderRadius: 11 },
-  layoutsBeforeTabs: { marginBottom: 8 },
-  layoutButton: {
-    flex: 1, minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1, borderColor: 'transparent', borderRadius: 8, paddingHorizontal: 4, paddingVertical: 6,
+  editText: { ...TYPE.bodyStrong, color: COLORS.goldInk },
+  railBlock: { gap: SPACE.xs },
+  rail: { gap: SPACE.sm, paddingVertical: SPACE.xs },
+  chip: {
+    minHeight: CONTROL.touch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SPACE.sm,
+    paddingVertical: 6,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.canvas,
   },
-  layoutSelected: { backgroundColor: COLORS.lightCardBg, borderColor: COLORS.lightCardBorder },
-  layoutLabel: { color: COLORS.lightTextSecondary, textAlign: 'center', fontSize: 14, fontWeight: '700' },
-  layoutLabelSelected: { color: COLORS.lightAccentWarm },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  swatch: {
-    flex: 1, flexBasis: '27%', minHeight: LAYOUT.minTouchTarget,
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8, borderWidth: 1,
-    borderColor: COLORS.lightCardBorder, backgroundColor: COLORS.lightBg,
+  chipPrimary: { borderColor: COLORS.gold, backgroundColor: COLORS.stage },
+  chipSecondary: { borderColor: COLORS.goldInk, backgroundColor: COLORS.surfaceWarm },
+  chipPending: { borderColor: COLORS.goldInk },
+  chipText: { ...TYPE.bodyStrong, color: COLORS.ink, maxWidth: 120 },
+  chipTextPrimary: { color: COLORS.onStage },
+  chipTextSecondary: { color: COLORS.goldInk },
+  slot: {
+    ...TYPE.micro,
+    width: 18,
+    height: 18,
+    borderRadius: RADIUS.pill,
+    textAlign: 'center',
+    lineHeight: 18,
+    overflow: 'hidden',
   },
-  swatchActive: { backgroundColor: COLORS.darkStageBg, borderColor: COLORS.darkStageBg },
-  swatchPending: { borderColor: COLORS.lightAccentWarm },
-  swatchText: { flex: 1, color: COLORS.lightTextPrimary, fontSize: 13, fontWeight: '700' },
-  swatchTextActive: { color: COLORS.darkAccent },
-  color: { width: 16, height: 16, borderRadius: 8, borderWidth: 1 },
-  modal: {
-    flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.52)', justifyContent: 'flex-end',
+  slotPrimary: { backgroundColor: COLORS.gold, color: COLORS.stage },
+  slotSecondary: { backgroundColor: COLORS.goldInk, color: COLORS.onStage },
+  addSlot: {
+    minHeight: 72,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.lineStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: SPACE.sm,
+    paddingHorizontal: SPACE.md,
+    marginTop: SPACE.xs,
   },
-  sheet: {
-    maxHeight: '78%', paddingHorizontal: 18, paddingTop: 14,
-    backgroundColor: COLORS.lightCardBg, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-  },
-  sheetHeading: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.lightCardBorder,
-  },
-  sheetIntro: { flex: 1, gap: 4 },
-  sheetTitle: { color: COLORS.lightTextPrimary, fontSize: 21, fontWeight: '800' },
-  meta: { color: COLORS.lightTextSecondary, fontSize: 13 },
-  done: {
-    minHeight: LAYOUT.minTouchTarget, minWidth: LAYOUT.minTouchTarget,
-    paddingHorizontal: 14, justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.darkStageBg,
-  },
-  doneText: { color: COLORS.darkTextPrimary, fontWeight: '800', fontSize: 14, textAlign: 'center' },
-  list: { flexGrow: 0, flexShrink: 1 },
+  addMark: { ...TYPE.title, color: COLORS.goldInk },
+  addText: { ...TYPE.body, color: COLORS.inkMuted },
+  list: { flexGrow: 0, flexShrink: 1, marginTop: SPACE.xs },
   option: {
-    flexDirection: 'row', alignItems: 'center', minHeight: 60, gap: 12, paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.lightCardBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 60,
+    gap: SPACE.md,
+    paddingVertical: SPACE.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.line,
   },
   optionCopy: { flex: 1, gap: 3 },
   optionDisabled: { opacity: 0.5 },
-  optionName: { color: COLORS.lightTextPrimary, fontSize: 15, fontWeight: '700' },
+  optionName: { ...TYPE.bodyStrong, color: COLORS.ink },
+  color: { width: 16, height: 16, borderRadius: RADIUS.sm, borderWidth: 1 },
   checkbox: {
-    justifyContent: 'center', alignItems: 'center',
-    width: 22, height: 22, borderRadius: 5, borderWidth: 1, borderColor: COLORS.lightTextSecondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: COLORS.inkMuted,
   },
-  checkboxChecked: { backgroundColor: COLORS.darkStageBg, borderColor: COLORS.darkStageBg },
-  checkmark: { color: COLORS.darkAccent, fontSize: 14, fontWeight: '800' },
+  checkboxChecked: { backgroundColor: COLORS.stage, borderColor: COLORS.stage },
+  checkmark: { color: COLORS.gold, fontSize: 14, fontWeight: '800' },
 });

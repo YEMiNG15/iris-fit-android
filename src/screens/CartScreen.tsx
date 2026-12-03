@@ -9,12 +9,13 @@ import { useCatalog } from '../catalog/CatalogContext';
 import LensPreview from '../components/LensPreview';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
+import { AppButton, ScreenHeader, StateView } from '../components/ui';
 import { formatPriceCents } from '../data/catalog';
 import {
   getListLayoutTransition,
   useAppReducedMotion,
 } from '../theme/motion';
-import { COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, FONTS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
 
 type CartScreenProps = {
@@ -46,10 +47,14 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
   if (commerceStatus === 'error') {
     return (
       <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <Text accessibilityRole="header" style={styles.emptyTitle}>购物车暂时无法读取</Text>
-        <Pressable accessibilityRole="button" onPress={retryCommerceStorage} style={styles.browseButton}>
-          <Text style={styles.browseButtonText}>重试</Text>
-        </Pressable>
+        <StateView
+          kind="error"
+          icon="cart"
+          title="购物车暂时无法读取"
+          body="本机购物车没有变化，可以重新读取。"
+          actionLabel="重试"
+          onAction={retryCommerceStorage}
+        />
       </View>
     );
   }
@@ -57,7 +62,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
   if (!hydrated) {
     return (
       <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <Text style={styles.emptySubtitle}>正在读取本地购物车...</Text>
+        <StateView kind="loading" title="正在读取本地购物车…" />
       </View>
     );
   }
@@ -65,26 +70,14 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
   if (catalog === null && summary.unavailableItems.length > 0) {
     return (
       <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <View style={styles.emptyHero}>
-          <Text style={styles.emptyMark}>◎</Text>
-        </View>
-        <Text accessibilityRole="header" style={styles.emptyTitle}>
-          等待云端目录同步
-        </Text>
-        <Text style={styles.emptySubtitle}>
-          本地保留了 {summary.unavailableItems.length} 款加购记录，需连接云端目录后才能核对名称、价格并试戴。
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          pressAnimation={{ scale: 0.96, useSpring: true }}
-          feedback={{ haptic: true, hapticType: 'medium' }}
-          onPress={() => void refreshCatalog('manual')}
-          style={styles.browseButton}
-        >
-          <Text style={styles.browseButtonText}>
-            {refreshing ? '正在同步...' : '重新同步云端目录'}
-          </Text>
-        </Pressable>
+        <StateView
+          kind="empty"
+          icon="cart"
+          title="等待云端目录同步"
+          body={`本地保留了 ${summary.unavailableItems.length} 款加购记录，需连接云端目录后才能核对名称、价格并试戴。`}
+          actionLabel={refreshing ? '正在同步…' : '重新同步云端目录'}
+          onAction={() => void refreshCatalog('manual')}
+        />
       </View>
     );
   }
@@ -92,24 +85,14 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
   if (summary.lines.length === 0 && summary.unavailableItems.length === 0) {
     return (
       <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <View style={styles.emptyHero}>
-          <Text style={styles.emptyMark}>◎</Text>
-        </View>
-        <Text accessibilityRole="header" style={styles.emptyTitle}>
-          购物车还是空的
-        </Text>
-        <Text style={styles.emptySubtitle}>
-          先去挑选喜欢的美瞳款式，或试戴满意后再加入购物车。
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          pressAnimation={{ scale: 0.96, useSpring: true }}
-          feedback={{ haptic: true, hapticType: 'medium' }}
-          onPress={onBrowseShop}
-          style={styles.browseButton}
-        >
-          <Text style={styles.browseButtonText}>去逛逛商城</Text>
-        </Pressable>
+        <StateView
+          kind="empty"
+          icon="cart"
+          title="购物车还是空的"
+          body="先去挑选喜欢的美瞳款式，或试戴满意后再加入购物车。"
+          actionLabel="去逛逛商城"
+          onAction={onBrowseShop}
+        />
       </View>
     );
   }
@@ -120,31 +103,30 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text accessibilityRole="header" style={styles.title}>
-            购物车
-          </Text>
-          <View style={styles.headerCountBadge}>
-            <NumberFlow
-              value={totalBadgeCount}
-              fontSize={13}
-              fontWeight="800"
-              color={COLORS.darkAccent}
-            />
+      <ScreenHeader
+        title="购物车"
+        right={(
+          <View style={styles.headerRight}>
+            <View style={styles.headerCountBadge}>
+              <NumberFlow fontFamily={FONTS.numeric}
+                value={totalBadgeCount}
+                fontSize={13}
+                fontWeight="800"
+                color={COLORS.gold}
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清空购物车"
+              pressAnimation={{ scale: 0.94, useSpring: true }}
+              onPress={confirmClear}
+              style={styles.clearButton}
+            >
+              <Text style={styles.clearText}>清空</Text>
+            </Pressable>
           </View>
-        </View>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="清空购物车"
-          pressAnimation={{ scale: 0.94, useSpring: true }}
-          onPress={confirmClear}
-          style={styles.clearButton}
-        >
-          <Text style={styles.clearText}>清空</Text>
-        </Pressable>
-      </View>
+        )}
+      />
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
         {summary.lines.map(({ product, quantity, subtotalCents, unitPriceCents, variantId, variant }) => {
@@ -179,13 +161,13 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
                   </Text>
                   <View style={styles.subtotalRow}>
                     <Text style={styles.subtotalLabel}>小计</Text>
-                    <NumberFlow
+                    <NumberFlow fontFamily={FONTS.numeric}
                       value={subtotalCents / 100}
                       prefix="¥"
                       decimals={2}
                       fontSize={16}
                       fontWeight="800"
-                      color={COLORS.lightAccent}
+                      color={COLORS.ink}
                     />
                   </View>
                 </View>
@@ -208,11 +190,11 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
                     accessibilityLabel={`${itemName} 数量 ${quantity}${quantity >= MAX_ITEM_QUANTITY ? '，已达上限' : ''}`}
                     style={styles.quantityWrap}
                   >
-                    <NumberFlow
+                    <NumberFlow fontFamily={FONTS.numeric}
                       value={quantity}
                       fontSize={15}
                       fontWeight="800"
-                      color={COLORS.lightTextPrimary}
+                      color={COLORS.ink}
                     />
                   </View>
                   <Pressable
@@ -299,23 +281,23 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
         <View style={styles.totalRow}>
           <View style={styles.countRow}>
             <Text style={styles.totalCount}>在架共</Text>
-            <NumberFlow
+            <NumberFlow fontFamily={FONTS.numeric}
               value={summary.totalQuantity}
               fontSize={15}
               fontWeight="800"
-              color={COLORS.lightTextPrimary}
+              color={COLORS.ink}
             />
             <Text style={styles.totalCount}>件</Text>
           </View>
           <View style={styles.totalPriceGroup}>
             <Text style={styles.totalLabel}>合计</Text>
-            <NumberFlow
+            <NumberFlow fontFamily={FONTS.numeric}
               value={summary.totalCents / 100}
               prefix="¥"
               decimals={2}
               fontSize={24}
               fontWeight="800"
-              color={COLORS.lightAccent}
+              color={COLORS.ink}
             />
           </View>
         </View>
@@ -325,9 +307,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
           </Text>
         )}
         {summary.lines.length > 0 && (
-          <Pressable accessibilityRole="button" onPress={onCheckout} style={styles.checkoutButton}>
-            <Text style={styles.browseButtonText}>模拟结算</Text>
-          </Pressable>
+          <AppButton label="模拟结算" onPress={onCheckout} fullWidth />
         )}
       </View>
     </View>
@@ -337,7 +317,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   header: {
     flexDirection: 'row',
@@ -345,11 +325,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingVertical: 12,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightCardBorder,
+    borderBottomColor: COLORS.line,
   },
-  headerLeft: {
+  headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -357,13 +337,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   headerCountBadge: {
     minWidth: 28,
     minHeight: 26,
     borderRadius: 13,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
@@ -372,14 +352,14 @@ const styles = StyleSheet.create({
     minHeight: LAYOUT.minTouchTarget,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: COLORS.dangerBg,
+    backgroundColor: COLORS.dangerSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   clearText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.dangerText,
+    color: COLORS.danger,
   },
   scroll: {
     flex: 1,
@@ -390,11 +370,11 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     padding: 14,
     gap: 12,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
   },
   itemMain: {
     flexDirection: 'row',
@@ -408,11 +388,11 @@ const styles = StyleSheet.create({
   itemName: {
     fontSize: 16,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   itemMeta: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   subtotalRow: {
     flexDirection: 'row',
@@ -422,7 +402,7 @@ const styles = StyleSheet.create({
   subtotalLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
   },
   itemActions: {
     flexDirection: 'row',
@@ -432,13 +412,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
+    borderTopColor: COLORS.line,
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 12,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     padding: 3,
     gap: 4,
   },
@@ -446,15 +426,15 @@ const styles = StyleSheet.create({
     width: LAYOUT.minTouchTarget,
     height: LAYOUT.minTouchTarget,
     borderRadius: 9,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepDisabled: { backgroundColor: COLORS.lightSurfaceMuted },
+  stepDisabled: { backgroundColor: COLORS.surfaceMuted },
   stepSymbol: {
     fontSize: 18,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   quantityWrap: {
     minWidth: 32,
@@ -465,14 +445,14 @@ const styles = StyleSheet.create({
     minHeight: LAYOUT.minTouchTarget,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tryOnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
   },
   removeButton: {
     minHeight: LAYOUT.minTouchTarget,
@@ -484,7 +464,7 @@ const styles = StyleSheet.create({
   removeText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.dangerText,
+    color: COLORS.danger,
   },
   unavailableSection: {
     marginTop: 4,
@@ -493,7 +473,7 @@ const styles = StyleSheet.create({
   unavailableHeader: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     paddingHorizontal: 4,
   },
   unavailableCard: {
@@ -502,9 +482,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
     padding: 14,
   },
   unavailableInfo: {
@@ -514,38 +494,38 @@ const styles = StyleSheet.create({
   unavailableBadge: {
     alignSelf: 'flex-start',
     borderRadius: 6,
-    backgroundColor: COLORS.dangerBg,
+    backgroundColor: COLORS.dangerSurface,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
   unavailableBadgeText: {
     fontSize: 11,
     fontWeight: '800',
-    color: COLORS.dangerText,
+    color: COLORS.danger,
   },
   unavailableId: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   unavailableMeta: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   unavailableRemoveButton: {
     minHeight: LAYOUT.minTouchTarget,
     paddingHorizontal: 14,
     borderRadius: 10,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   footer: {
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
+    borderTopColor: COLORS.line,
     paddingHorizontal: 18,
     paddingTop: 14,
     gap: 6,
@@ -563,7 +543,7 @@ const styles = StyleSheet.create({
   totalCount: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   totalPriceGroup: {
     flexDirection: 'row',
@@ -573,11 +553,11 @@ const styles = StyleSheet.create({
   totalLabel: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   demoNote: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   checkoutButton: {
     minHeight: LAYOUT.minTouchTarget,
@@ -587,7 +567,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     marginTop: 4,
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: COLORS.ink,
   },
   emptyContainer: {
     flex: 1,
@@ -595,37 +575,37 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
     gap: 12,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   emptyHero: {
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
   emptyMark: {
     fontSize: 30,
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
   },
   emptyTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   emptySubtitle: {
     fontSize: 14,
     lineHeight: 20,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
     textAlign: 'center',
   },
   browseButton: {
     marginTop: 6,
     minHeight: 48,
     borderRadius: 14,
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 24,
     paddingVertical: 12,
     alignItems: 'center',

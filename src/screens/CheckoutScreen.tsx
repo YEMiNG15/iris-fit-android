@@ -77,23 +77,23 @@ export default function CheckoutScreen({
 
 const styles = StyleSheet.create({
   identity: {
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     borderRadius: LAYOUT.radiusCard,
     padding: 18,
     gap: 5,
   },
   identityLabel: {
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
     fontSize: 13,
     fontWeight: '700',
   },
   identityName: {
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
     fontSize: 20,
     fontWeight: '800',
   },
   identityDescription: {
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
     fontSize: 14,
     marginTop: 3,
   },
@@ -101,9 +101,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
+    borderTopColor: COLORS.line,
   },
   shipping: {
     padding: 16,
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   total: {
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
     fontSize: 24,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],

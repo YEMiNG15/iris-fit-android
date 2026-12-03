@@ -10,7 +10,7 @@ import ProductVariantOptions from '../components/ProductVariantOptions';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
 import { getLensById } from '../data/catalog';
-import { COLORS, LAYOUT } from '../theme/tokens';
+import { COLORS, FONTS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
 
 type ProductDetailScreenProps = {
@@ -102,9 +102,11 @@ export default function ProductDetailScreen({
             <View style={styles.darkPill}>
               <Text style={styles.darkPillText}>{product.wearCycle}</Text>
             </View>
-            <View style={styles.darkPill}>
-              <Text style={styles.darkPillText}>{product.packSpec}</Text>
-            </View>
+            {variants.length > 0 && (
+              <View style={styles.darkPill}>
+                <Text style={styles.darkPillText}>可选规格</Text>
+              </View>
+            )}
             <View style={styles.darkAccentPill}>
               <Text style={styles.darkAccentPillText}>{product.toneLabel}</Text>
             </View>
@@ -138,13 +140,13 @@ export default function ProductDetailScreen({
               {unitPrice === undefined ? (
                 <Text style={styles.rangePrice}>{formatCatalogDisplayPrice(product)}</Text>
               ) : (
-                <NumberFlow
+                <NumberFlow fontFamily={FONTS.numeric}
                   value={unitPrice / 100}
                   prefix="¥"
                   decimals={2}
                   fontSize={28}
                   fontWeight="800"
-                  color={COLORS.darkAccent}
+                  color={COLORS.gold}
                 />
               )}
             </View>
@@ -230,7 +232,7 @@ export default function ProductDetailScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
+    backgroundColor: COLORS.canvas,
   },
   topBar: {
     flexDirection: 'row',
@@ -238,9 +240,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightCardBorder,
+    borderBottomColor: COLORS.line,
     gap: 8,
   },
   backButton: {
@@ -253,14 +255,14 @@ const styles = StyleSheet.create({
   backText: {
     fontSize: 16,
     fontWeight: '700',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
   },
   topTitle: {
     flex: 1,
     textAlign: 'center',
     fontSize: 17,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   topCartButton: {
     minHeight: LAYOUT.minTouchTarget,
@@ -269,13 +271,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     paddingHorizontal: 12,
   },
   topCartText: {
     fontSize: 13,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   topCartBadge: {
     minWidth: 20,
@@ -284,7 +286,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: COLORS.ink,
   },
   topCartBadgeText: {
     color: '#FFFFFF',
@@ -302,9 +304,9 @@ const styles = StyleSheet.create({
   heroStage: {
     alignItems: 'center',
     borderRadius: 24,
-    backgroundColor: COLORS.darkStageBg,
+    backgroundColor: COLORS.stage,
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
+    borderColor: COLORS.lineOnStage,
     padding: 20,
     gap: 16,
   },
@@ -316,27 +318,27 @@ const styles = StyleSheet.create({
   },
   darkPill: {
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.darkCardBg,
+    backgroundColor: COLORS.stageRaised,
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
+    borderColor: COLORS.lineOnStage,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
   darkPillText: {
     fontSize: 12,
     fontWeight: '600',
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
   },
   darkAccentPill: {
     borderRadius: LAYOUT.radiusPill,
-    backgroundColor: COLORS.darkAccentSurface,
+    backgroundColor: COLORS.stageAccentSurface,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
   darkAccentPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
   },
   heroInfo: {
     alignSelf: 'stretch',
@@ -346,13 +348,13 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 24,
     fontWeight: '800',
-    color: COLORS.darkTextPrimary,
+    color: COLORS.onStage,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 14,
     lineHeight: 20,
-    color: COLORS.darkTextSecondary,
+    color: COLORS.onStageMuted,
     textAlign: 'center',
   },
   priceWrap: {
@@ -361,7 +363,7 @@ const styles = StyleSheet.create({
   rangePrice: {
     fontSize: 26,
     fontWeight: '800',
-    color: COLORS.darkAccent,
+    color: COLORS.gold,
     textAlign: 'center',
   },
   favoriteButton: {
@@ -371,26 +373,26 @@ const styles = StyleSheet.create({
     marginTop: 4,
     borderRadius: LAYOUT.radiusPill,
     borderWidth: 1,
-    borderColor: COLORS.darkCardBorder,
-    backgroundColor: COLORS.darkCardBg,
+    borderColor: COLORS.lineOnStage,
+    backgroundColor: COLORS.stageRaised,
   },
   favoriteSelected: {
-    borderColor: COLORS.darkAccent,
-    backgroundColor: COLORS.darkAccentSurface,
+    borderColor: COLORS.gold,
+    backgroundColor: COLORS.stageAccentSurface,
   },
-  favoriteLabel: { color: COLORS.darkAccent, fontSize: 14, fontWeight: '800' },
+  favoriteLabel: { color: COLORS.gold, fontSize: 14, fontWeight: '800' },
   card: {
     borderRadius: LAYOUT.radiusCard,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     padding: 16,
     gap: 12,
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
   },
   cardTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   heroBentoRow: {
     flexDirection: 'row',
@@ -400,7 +402,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 72,
     borderRadius: 14,
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
     padding: 12,
     justifyContent: 'center',
     gap: 4,
@@ -408,12 +410,12 @@ const styles = StyleSheet.create({
   heroBentoLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.lightAccentWarm,
+    color: COLORS.goldInk,
   },
   heroBentoValue: {
     fontSize: 20,
     fontWeight: '800',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   specGrid: {
     flexDirection: 'row',
@@ -424,7 +426,7 @@ const styles = StyleSheet.create({
     width: '47%',
     minHeight: 58,
     borderRadius: 12,
-    backgroundColor: COLORS.lightSurfaceMuted,
+    backgroundColor: COLORS.surfaceMuted,
     paddingHorizontal: 12,
     paddingVertical: 10,
     justifyContent: 'center',
@@ -432,27 +434,27 @@ const styles = StyleSheet.create({
   },
   specLabel: {
     fontSize: 12,
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   specValue: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   description: {
     fontSize: 14,
     lineHeight: 21,
-    color: COLORS.lightTextPrimary,
+    color: COLORS.ink,
   },
   noticeBox: {
     borderRadius: 12,
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
     padding: 12,
   },
   noticeText: {
     fontSize: 12,
     lineHeight: 18,
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
     fontWeight: '600',
   },
   footer: {
@@ -460,9 +462,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: COLORS.lightCardBg,
+    backgroundColor: COLORS.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.lightCardBorder,
+    borderTopColor: COLORS.line,
   },
   tryButton: {
     flex: 1,
@@ -470,12 +472,12 @@ const styles = StyleSheet.create({
     borderRadius: LAYOUT.radiusButton,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lightAccentSoft,
+    backgroundColor: COLORS.surfaceWarm,
   },
   tryButtonText: {
     fontSize: 15,
     fontWeight: '800',
-    color: COLORS.lightAccent,
+    color: COLORS.ink,
   },
   cartButton: {
     flex: 1.35,

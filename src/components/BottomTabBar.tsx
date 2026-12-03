@@ -178,13 +178,13 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
+    borderColor: COLORS.line,
     padding: 5,
     elevation: 10,
   },
   glassBacking: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: COLORS.dockGlassBg,
+    backgroundColor: COLORS.glass,
   },
   track: {
     flexDirection: 'row',
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     borderRadius: 26,
-    backgroundColor: COLORS.dockPillBg,
+    backgroundColor: COLORS.ink,
   },
   tab: {
     flex: 1,
@@ -223,10 +223,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.lightTextSecondary,
+    color: COLORS.inkMuted,
   },
   labelSelected: {
-    color: COLORS.dockPillText,
+    color: COLORS.onStage,
     fontWeight: '700',
   },
   badge: {
@@ -236,10 +236,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: COLORS.ink,
   },
   badgeSelected: {
-    backgroundColor: COLORS.darkAccent,
+    backgroundColor: COLORS.gold,
   },
   badgeText: {
     color: '#FFFFFF',
@@ -247,6 +247,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   badgeTextSelected: {
-    color: COLORS.darkStageBg,
+    color: COLORS.stage,
   },
 });
