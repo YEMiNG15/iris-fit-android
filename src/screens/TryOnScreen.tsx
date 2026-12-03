@@ -51,6 +51,7 @@ const FIXTURES = [
 
 type TryOnScreenProps = {
   product: Product;
+  accountId: string | null;
   source: PendingTryOnContext['source'];
   returnPath: NonNullable<PendingTryOnContext['returnPath']>;
   initialMode: TryOnMode;
@@ -63,6 +64,7 @@ type TryOnScreenProps = {
   liveDelegate: LiveDelegatePreference;
   onLiveDelegateChange: (delegate: LiveDelegatePreference) => void;
   recoveredPhoto?: PhotoInput;
+  legacyRecoveredPhoto?: boolean;
   recoveryNotice?: string;
   onBack: () => void;
   onCameraOpenChange: (open: boolean) => void;
@@ -88,6 +90,7 @@ function failureMessage(result: Exclude<TryOnResult, { status: 'ok' }>) {
 
 export default function TryOnScreen({
   product,
+  accountId,
   source,
   returnPath,
   initialMode,
@@ -100,6 +103,7 @@ export default function TryOnScreen({
   liveDelegate,
   onLiveDelegateChange,
   recoveredPhoto,
+  legacyRecoveredPhoto,
   recoveryNotice,
   onBack,
   onCameraOpenChange,
@@ -176,9 +180,11 @@ export default function TryOnScreen({
   useEffect(() => {
     const productId = preview?.request.lens?.productId;
     if (mode !== 'photo' || !preview || !productId || lastRecordedPreview.current === preview.photo.resultId) return;
+    // Older picker markers can restore the preview, but cannot identify its activity history.
+    if (legacyRecoveredPhoto && preview.request.input === recoveredPhoto) return;
     lastRecordedPreview.current = preview.photo.resultId;
     onTryOnSuccess(productId, 'photo');
-  }, [mode, onTryOnSuccess, preview]);
+  }, [legacyRecoveredPhoto, mode, onTryOnSuccess, preview, recoveredPhoto]);
 
   useLayoutEffect(() => {
     photoSession.setLens(lensUri && lensKey
@@ -252,6 +258,7 @@ export default function TryOnScreen({
     choosingInput.current = true;
     setInputBusy(true);
     savePendingTryOnContext({
+      accountId,
       productId: product.id,
       source,
       returnPath,

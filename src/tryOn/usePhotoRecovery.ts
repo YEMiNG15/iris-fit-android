@@ -7,12 +7,13 @@ import { getPendingPhoto, subscribeToPendingPhoto } from './photoPicker';
 import { createPhotoRecovery } from './photoRecovery';
 import { photoWorkspace } from './photoWorkspace';
 
-export function usePhotoRecovery(restore: (navigation: Navigation) => void) {
+export function usePhotoRecovery(restore: (navigation: Navigation) => void, accountId: string | null) {
   const recovery = useRef<ReturnType<typeof createPhotoRecovery> | null>(null);
   const userNavigated = useRef(false);
 
   useEffect(() => {
     const current = createPhotoRecovery({
+      accountId,
       readPhoto: getPendingPhoto,
       consumeContext: consumePendingTryOnContext,
       clearContext: clearPendingTryOnContext,
@@ -36,7 +37,7 @@ export function usePhotoRecovery(restore: (navigation: Navigation) => void) {
       appStateSubscription.remove();
       pickerSubscription?.remove();
     };
-  }, [restore]);
+  }, [accountId, restore]);
 
   return useCallback(() => {
     if (userNavigated.current) return;

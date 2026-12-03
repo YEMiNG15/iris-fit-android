@@ -24,6 +24,7 @@ type TryOnScreen = {
   comparisonProductIds?: readonly string[];
   activeProductId?: string;
   recoveredPhoto?: PhotoInput;
+  legacyRecoveredPhoto?: boolean;
   recoveryNotice?: string;
 };
 

@@ -9,13 +9,14 @@ const hasProduct = id => ['first', 'second'].includes(id);
 const validPath = { tab: 'shop', screens: [{ screen: 'detail', productId: 'first' }, { screen: 'cart' }] };
 const selected = { status: 'selected', input: { uri: 'content://photo/1', ownership: 'external' } };
 
-function setup(context, readPhoto = async () => selected) {
+function setup(context, readPhoto = async () => selected, accountId = null) {
   const arrivals = [];
   const discarded = [];
   let consumed = 0;
   let cleared = 0;
   let errors = 0;
   const recovery = createPhotoRecovery({
+    accountId,
     readPhoto,
     consumeContext() { consumed++; return context; },
     clearContext() { cleared++; },
@@ -107,6 +108,34 @@ test('photos opened from activity return to the right list after Android recreat
     productId: 'second', source: 'history', returnPath: { tab: 'account', screens: [{ screen: 'history', kind: 'other' }] },
   }, hasProduct);
   assert.equal(corrupt.returnPath, undefined);
+});
+
+test('pending picker results only restore in their original account or guest scope', async () => {
+  const account = parsePendingTryOnContext({ accountId: 'account-a', productId: 'first', source: 'detail' }, hasProduct);
+  const guest = parsePendingTryOnContext({ accountId: null, productId: 'first', source: 'detail' }, hasProduct);
+  assert.equal(parsePendingTryOnContext({ accountId: 7, productId: 'first', source: 'detail' }, hasProduct), null);
+  for (const [marker, otherScope] of [[account, null], [account, 'account-b'], [guest, 'account-a']]) {
+    const h = setup(marker, undefined, otherScope);
+    await h.recovery.check();
+    assert.deepEqual(h.arrivals, []);
+    assert.deepEqual(h.discarded, [selected.input]);
+    assert.equal(h.counts().errors, 1);
+  }
+  for (const [marker, scope] of [[account, 'account-a'], [guest, null]]) {
+    const h = setup(marker, undefined, scope);
+    await h.recovery.check();
+    assert.deepEqual(h.arrivals[0].stack.at(-1).recoveredPhoto, selected.input);
+    assert.equal(h.arrivals[0].stack.at(-1).legacyRecoveredPhoto, undefined);
+  }
+});
+
+test('older unscoped picker markers restore a preview marked for display only', async () => {
+  const marker = parsePendingTryOnContext({ productId: 'first', source: 'detail' }, hasProduct);
+  const h = setup(marker, undefined, 'account-a');
+  await h.recovery.check();
+  const tryOn = h.arrivals[0].stack.at(-1);
+  assert.deepEqual(tryOn.recoveredPhoto, selected.input);
+  assert.equal(tryOn.legacyRecoveredPhoto, true);
 });
 
 test('missing context and delisted products cannot restore a route and discard the selected file', async () => {

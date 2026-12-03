@@ -80,7 +80,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   } = useCart();
   const [navigation, setNavigation] = useState(() => startNavigation(initialTab));
   const { lastMode, setLastMode, livePreferences, updateRenderMode, updateDelegate } = useTryOnSettings();
-  const markUserAction = usePhotoRecovery(setNavigation);
+  const markUserAction = usePhotoRecovery(setNavigation, user?.id ?? null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
@@ -552,6 +552,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
           <ScreenLayer key={top.key} active entering={getTabEnterAnimation(reducedMotion)}>
             <TryOnScreen
               product={tryOnProduct}
+              accountId={user?.id ?? null}
               source={top.source}
               returnPath={getReturnPath(navigation)}
               initialMode={resolveInitialTryOnMode(
@@ -564,6 +565,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
               liveDelegate={livePreferences.delegatePreference}
               onLiveDelegateChange={updateDelegate}
               recoveredPhoto={top.recoveredPhoto}
+              legacyRecoveredPhoto={top.legacyRecoveredPhoto}
               recoveryNotice={top.recoveryNotice}
               initialComparisonIds={top.comparisonProductIds}
               initialActiveProductId={top.activeProductId}
