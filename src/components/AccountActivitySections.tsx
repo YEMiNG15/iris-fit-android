@@ -12,6 +12,7 @@ export type AccountActivitySectionsProps = {
   favoriteCount: number;
   triedCount: number;
   browsedCount: number;
+  activityReady: boolean;
   orderCount: number;
   latestOrder?: SimulatedOrder;
   addressCount: number;
@@ -24,29 +25,31 @@ export type AccountActivitySectionsProps = {
   onOpenAddresses: () => void;
   onOpenPrivacy: () => void;
   onOpenAbout: () => void;
+  onSignOut: () => void;
   commerceReady: boolean;
   disabled: boolean;
   signedIn: boolean;
 };
 
 export default function AccountActivitySections({
-  favoriteCount, triedCount, browsedCount, orderCount, latestOrder, addressCount,
+  favoriteCount, triedCount, browsedCount, activityReady, latestOrder, addressCount,
   onOpenFavorites, onOpenTryOnHistory, onOpenBrowseHistory, onOpenOrders, onOpenLatestOrder, onBrowseShop,
-  onOpenAddresses, onOpenPrivacy, onOpenAbout, commerceReady, disabled, signedIn,
+  onOpenAddresses, onOpenPrivacy, onOpenAbout, onSignOut, commerceReady, disabled, signedIn,
 }: AccountActivitySectionsProps) {
+  const addressDetail = commerceReady && addressCount > 0 ? `${addressCount} 条` : undefined;
   return (
     <View style={styles.sections}>
       <View style={[styles.card, styles.shortcuts]}>
         <Shortcut
-          icon="heart" title="我的收藏" count={favoriteCount} unit="款"
+          icon="heart" title="我的收藏" count={commerceReady ? favoriteCount : undefined} unit="款"
           disabled={disabled || !commerceReady} onPress={onOpenFavorites}
         />
         <Shortcut
-          icon="try-on" title="我的试戴" count={triedCount} unit="条"
+          icon="try-on" title="我的试戴" count={activityReady ? triedCount : undefined} unit="条"
           divided disabled={disabled} onPress={onOpenTryOnHistory}
         />
         <Shortcut
-          icon="history" title="最近浏览" count={browsedCount} unit="条"
+          icon="history" title="最近浏览" count={activityReady ? browsedCount : undefined} unit="条"
           divided disabled={disabled} onPress={onOpenBrowseHistory}
         />
       </View>
@@ -85,7 +88,8 @@ export default function AccountActivitySections({
           <ListRow
             leading={<AppLineIcon name="pin" color={COLORS.goldInk} size={22} />}
             title="收货地址"
-            subtitle={commerceReady && addressCount > 0 ? `${addressCount} 条常用地址` : undefined}
+            trailing={addressDetail && <Text style={styles.secondary}>{addressDetail}</Text>}
+            accessibilityLabel={addressDetail ? `收货地址，${addressDetail}常用地址` : '收货地址'}
             chevron
             disabled={disabled || !commerceReady}
             onPress={onOpenAddresses}
@@ -106,6 +110,15 @@ export default function AccountActivitySections({
             disabled={disabled}
             onPress={onOpenAbout}
           />
+          {signedIn && (
+            <ListRow
+              leading={<AppLineIcon name="settings" color={COLORS.goldInk} size={22} />}
+              title="退出登录"
+              divider
+              disabled={disabled}
+              onPress={onSignOut}
+            />
+          )}
         </View>
         <View style={styles.privacyLine}>
           <AppLineIcon name="shield" color={COLORS.inkMuted} size={15} />
@@ -121,13 +134,13 @@ export default function AccountActivitySections({
 function Shortcut({ icon, title, count, unit, divided, disabled, onPress }: {
   icon: AppLineIconName;
   title: string;
-  count: number;
+  count?: number;
   unit: '款' | '条';
   divided?: boolean;
   disabled: boolean;
   onPress: () => void;
 }) {
-  const detail = count > 0 ? `${count} ${unit}` : null;
+  const detail = count === undefined ? null : `${count} ${unit}`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -139,7 +152,12 @@ function Shortcut({ icon, title, count, unit, divided, disabled, onPress }: {
     >
       <AppLineIcon name={icon} color={COLORS.goldInk} size={25} />
       <Text style={styles.shortcutLabel}>{title}</Text>
-      {detail && <Text style={styles.shortcutCount}>{detail}</Text>}
+      <Text
+        importantForAccessibility="no"
+        style={[styles.shortcutCount, detail === null && styles.invisible]}
+      >
+        {detail ?? `0 ${unit}`}
+      </Text>
     </Pressable>
   );
 }
@@ -223,7 +241,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 64,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     gap: 5,
     paddingHorizontal: 5,
     paddingVertical: 2,
@@ -234,6 +252,7 @@ const styles = StyleSheet.create({
   },
   shortcutLabel: { color: COLORS.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   shortcutCount: { color: COLORS.inkMuted, fontSize: 12, textAlign: 'center' },
+  invisible: { opacity: 0 },
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   heading: { color: COLORS.ink, fontSize: 17, fontWeight: '800', flexShrink: 1 },
   headingAction: {

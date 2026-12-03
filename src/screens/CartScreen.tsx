@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeOutRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +10,7 @@ import { useCatalog } from '../catalog/CatalogContext';
 import LensPreview from '../components/LensPreview';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
-import { AppButton, ScreenHeader, StateView } from '../components/ui';
+import { AppButton, StateView } from '../components/ui';
 import { formatPriceCents } from '../data/catalog';
 import {
   getListLayoutTransition,
@@ -44,77 +45,54 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
     ]);
   }
 
+  let statusView: ReactNode = null;
   if (commerceStatus === 'error') {
-    return (
-      <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <StateView
-          kind="error"
-          icon="cart"
-          title="购物车暂时无法读取"
-          body="本机购物车没有变化，可以重新读取。"
-          actionLabel="重试"
-          onAction={retryCommerceStorage}
-        />
-      </View>
+    statusView = (
+      <StateView
+        kind="error"
+        icon="cart"
+        title="购物车暂时无法读取"
+        body="本机购物车没有变化，可以重新读取。"
+        actionLabel="重试"
+        onAction={retryCommerceStorage}
+      />
+    );
+  } else if (!hydrated) {
+    statusView = <StateView kind="loading" title="正在读取本地购物车…" />;
+  } else if (catalog === null && summary.unavailableItems.length > 0) {
+    statusView = (
+      <StateView
+        kind="empty"
+        icon="cart"
+        title="等待云端目录同步"
+        body={`本地保留了 ${summary.unavailableItems.length} 款加购记录，需连接云端目录后才能核对名称、价格并试戴。`}
+        actionLabel={refreshing ? '正在同步…' : '重新同步云端目录'}
+        onAction={() => void refreshCatalog('manual')}
+      />
+    );
+  } else if (summary.lines.length === 0 && summary.unavailableItems.length === 0) {
+    statusView = (
+      <StateView
+        kind="empty"
+        icon="cart"
+        title="购物车还是空的"
+        body="先去挑选喜欢的美瞳款式，或试戴满意后再加入购物车。"
+        actionLabel="去逛逛商城"
+        onAction={onBrowseShop}
+      />
     );
   }
 
-  if (!hydrated) {
-    return (
-      <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <StateView kind="loading" title="正在读取本地购物车…" />
-      </View>
-    );
-  }
-
-  if (catalog === null && summary.unavailableItems.length > 0) {
-    return (
-      <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <StateView
-          kind="empty"
-          icon="cart"
-          title="等待云端目录同步"
-          body={`本地保留了 ${summary.unavailableItems.length} 款加购记录，需连接云端目录后才能核对名称、价格并试戴。`}
-          actionLabel={refreshing ? '正在同步…' : '重新同步云端目录'}
-          onAction={() => void refreshCatalog('manual')}
-        />
-      </View>
-    );
-  }
-
-  if (summary.lines.length === 0 && summary.unavailableItems.length === 0) {
-    return (
-      <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
-        <StateView
-          kind="empty"
-          icon="cart"
-          title="购物车还是空的"
-          body="先去挑选喜欢的美瞳款式，或试戴满意后再加入购物车。"
-          actionLabel="去逛逛商城"
-          onAction={onBrowseShop}
-        />
-      </View>
-    );
-  }
-
-  const totalBadgeCount =
+  const cartQuantity =
     summary.totalQuantity +
     summary.unavailableItems.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <View style={styles.root}>
-      <ScreenHeader
-        title="购物车"
-        right={(
-          <View style={styles.headerRight}>
-            <View style={styles.headerCountBadge}>
-              <NumberFlow fontFamily={FONTS.numeric}
-                value={totalBadgeCount}
-                fontSize={13}
-                fontWeight="800"
-                color={COLORS.gold}
-              />
-            </View>
+      <ScrollView style={styles.scroll} contentContainerStyle={[styles.list, statusView && styles.statusContent]}>
+        {!statusView && (
+          <View style={styles.listActions}>
+            <Text style={styles.listCount}>共 {cartQuantity} 件</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="清空购物车"
@@ -126,10 +104,13 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
             </Pressable>
           </View>
         )}
-      />
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.list}>
-        {summary.lines.map(({ product, quantity, subtotalCents, unitPriceCents, variantId, variant }) => {
+        {statusView && (
+          <View style={[styles.emptyContainer, { paddingBottom: bottomDockPadding }]}>
+            {statusView}
+          </View>
+        )}
+        {!statusView && summary.lines.map(({ product, quantity, subtotalCents, unitPriceCents, variantId, variant }) => {
           const itemName = variant ? `${product.name} · ${variant.label}` : product.name;
           const details = [...new Set([product.wearCycle, variant?.label, variant?.packSpec ?? product.packSpec])]
             .filter(Boolean).join(' · ');
@@ -236,7 +217,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
           );
         })}
 
-        {catalog !== null && summary.unavailableItems.length > 0 && (
+        {!statusView && catalog !== null && summary.unavailableItems.length > 0 && (
           <View style={styles.unavailableSection}>
             <Text style={styles.unavailableHeader}>以下款式或规格暂不可购</Text>
             {summary.unavailableItems.map((item) => {
@@ -277,7 +258,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
         )}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: bottomDockPadding }]}>
+      {!statusView && <View style={[styles.footer, { paddingBottom: bottomDockPadding }]}>
         <View style={styles.totalRow}>
           <View style={styles.countRow}>
             <Text style={styles.totalCount}>在架共</Text>
@@ -309,7 +290,7 @@ export default function CartScreen({ onOpenProductDetail, onTryOn, onBrowseShop,
         {summary.lines.length > 0 && (
           <AppButton label="模拟结算" onPress={onCheckout} fullWidth />
         )}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -319,40 +300,23 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.canvas,
   },
-  header: {
+  listActions: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.line,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: COLORS.ink,
-  },
-  headerCountBadge: {
-    minWidth: 28,
-    minHeight: 26,
-    borderRadius: 13,
-    backgroundColor: COLORS.stage,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  listCount: {
+    color: COLORS.inkMuted,
+    fontSize: 14,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   clearButton: {
+    minWidth: LAYOUT.minTouchTarget,
     minHeight: LAYOUT.minTouchTarget,
-    paddingHorizontal: 14,
+    paddingHorizontal: 8,
     borderRadius: 12,
-    backgroundColor: COLORS.dangerSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -368,6 +332,7 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  statusContent: { flexGrow: 1 },
   card: {
     borderRadius: LAYOUT.radiusCard,
     backgroundColor: COLORS.surface,

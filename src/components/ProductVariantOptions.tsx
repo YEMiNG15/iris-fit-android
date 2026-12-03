@@ -22,7 +22,8 @@ export default function ProductVariantOptions({ variants, selectedId, onSelect, 
           <Pressable
             key={variant.id}
             accessibilityRole="radio"
-            accessibilityLabel={[variant.label, variant.packSpec, formatPriceCents(variant.priceCents), status]
+            accessibilityLabel={[variant.label, variant.packSpec !== variant.label && variant.packSpec,
+              formatPriceCents(variant.priceCents), status]
               .filter(Boolean).join('，')}
             accessibilityState={{ checked: selected, disabled: status !== null }}
             disabled={status !== null}
@@ -35,10 +36,14 @@ export default function ProductVariantOptions({ variants, selectedId, onSelect, 
                 <Text style={styles.detail}>{variant.packSpec}</Text>
               )}
             </View>
-            <View style={styles.amount}>
-              <Text style={styles.price}>{formatPriceCents(variant.priceCents)}</Text>
-              {status && <Text style={styles.detail}>{status}</Text>}
-              {selected && <Text style={styles.selectedText}>已选</Text>}
+            <View style={styles.trailing}>
+              <View style={styles.amount}>
+                <Text style={styles.price}>{formatPriceCents(variant.priceCents)}</Text>
+                {status && <Text style={styles.detail}>{status}</Text>}
+              </View>
+              <View style={[styles.marker, selected && styles.markerSelected]}>
+                {selected && <View style={styles.markerDot} />}
+              </View>
             </View>
           </Pressable>
         );
@@ -57,9 +62,15 @@ const styles = StyleSheet.create({
   selected: { borderColor: COLORS.goldInk, backgroundColor: COLORS.surfaceWarm },
   disabled: { backgroundColor: COLORS.surfaceMuted },
   copy: { flexGrow: 1, flexShrink: 1, gap: 4 },
-  amount: { alignItems: 'flex-end', gap: 3 },
+  trailing: { flexDirection: 'row', alignItems: 'center', gap: 8, marginStart: 'auto', flexShrink: 1 },
+  amount: { alignItems: 'flex-end', gap: 3, flexShrink: 1 },
   label: { fontSize: 15, fontWeight: '700', color: COLORS.ink },
   detail: { fontSize: 13, color: COLORS.inkMuted },
   price: { fontSize: 15, fontWeight: '800', color: COLORS.ink },
-  selectedText: { fontSize: 13, fontWeight: '700', color: COLORS.goldInk },
+  marker: {
+    width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: COLORS.inkMuted,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  markerSelected: { borderColor: COLORS.goldInk },
+  markerDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.goldInk },
 });

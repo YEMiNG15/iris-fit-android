@@ -3,6 +3,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing, useAnimatedStyle, useSharedValue, withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useAppReducedMotion } from '../../theme/motion';
 import { MOTION } from '../../theme/tokens';
@@ -10,10 +11,11 @@ import { MOTION } from '../../theme/tokens';
 type CollapsibleProps = {
   open: boolean;
   children: ReactNode;
+  onClosed?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
-export default function Collapsible({ open, children, style }: CollapsibleProps) {
+export default function Collapsible({ open, children, onClosed, style }: CollapsibleProps) {
   const reducedMotion = useAppReducedMotion();
   const [contentHeight, setContentHeight] = useState(0);
   const height = useSharedValue(0);
@@ -21,10 +23,13 @@ export default function Collapsible({ open, children, style }: CollapsibleProps)
   useEffect(() => {
     if (!contentHeight) return;
     const target = open ? contentHeight : 0;
-    height.value = reducedMotion
-      ? target
-      : withTiming(target, { duration: MOTION.base, easing: Easing.out(Easing.cubic) });
-  }, [contentHeight, height, open, reducedMotion]);
+    height.value = withTiming(target, {
+      duration: reducedMotion ? 0 : MOTION.base,
+      easing: Easing.out(Easing.cubic),
+    }, (finished) => {
+      if (finished && !open && onClosed) scheduleOnRN(onClosed);
+    });
+  }, [contentHeight, height, onClosed, open, reducedMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({ height: height.value }));
 

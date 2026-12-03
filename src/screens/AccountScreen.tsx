@@ -7,11 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AccountActivitySections, { type AccountActivitySectionsProps } from '../components/AccountActivitySections';
 import AppLineIcon from '../components/AppLineIcon';
 import { Pressable } from '../components/pressable';
-import { AppButton, BottomSheet, ScreenHeader } from '../components/ui';
+import { AppButton } from '../components/ui';
 import { MAX_PROFILE_NAME_LENGTH, normalizeNewProfileName } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
 
-type AccountScreenProps = Omit<AccountActivitySectionsProps, 'commerceReady' | 'disabled' | 'signedIn'> & {
+type AccountScreenProps = Omit<AccountActivitySectionsProps, 'commerceReady' | 'disabled' | 'signedIn' | 'onSignOut'> & {
   profileName: string;
   storageStatus: 'loading' | 'ready' | 'error';
   onRetry: () => void;
@@ -32,8 +32,6 @@ export default function AccountScreen({
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [restoreNoticeHidden, setRestoreNoticeHidden] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<'saved' | 'failed' | 'invalid' | null>(null);
@@ -43,7 +41,6 @@ export default function AccountScreen({
   const loading = accountStatus === 'loading';
   const profileReady = !loading && storageStatus === 'ready';
   const accountDisabled = accountBusy || loading || saving;
-  const canOpenSettings = !accountDisabled && !editing && (profileReady || user !== null || restorePending);
   const name = profileName || user?.username || '访客用户';
   const identity = user ? (profileName ? `账号 ${user.username}` : '已登录') : '访客可直接试戴和收藏';
   const nicknameAction = profileName ? '编辑昵称' : '设置昵称';
@@ -51,19 +48,13 @@ export default function AccountScreen({
   useEffect(() => {
     if (!active && !saving) {
       setEditing(false);
-      setSettingsOpen(false);
       setDraft('');
       setFeedback(null);
     }
   }, [active, saving]);
 
-  useEffect(() => {
-    if (!restorePending) setRestoreNoticeHidden(false);
-  }, [restorePending]);
-
   function beginEditing() {
     if (accountDisabled || !profileReady) return;
-    setSettingsOpen(false);
     setDraft(profileName);
     setFeedback(null);
     setEditing(true);
@@ -75,19 +66,6 @@ export default function AccountScreen({
     Keyboard.dismiss();
     setEditing(false);
     setFeedback(null);
-  }
-
-  function retryRestore() {
-    if (accountDisabled) return;
-    setSettingsOpen(false);
-    setRestoreNoticeHidden(false);
-    onRetrySession();
-  }
-
-  function confirmSessionRemoval() {
-    if (accountDisabled) return;
-    setSettingsOpen(false);
-    onSignOut();
   }
 
   async function saveNickname() {
@@ -118,23 +96,6 @@ export default function AccountScreen({
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader
-        title="我的"
-        right={(
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="账号设置"
-            accessibilityState={{ disabled: !canOpenSettings, expanded: settingsOpen }}
-            disabled={!canOpenSettings}
-            onPress={() => setSettingsOpen(true)}
-            style={[styles.settingsButton, !canOpenSettings && styles.disabled]}
-          >
-            <AppLineIcon name="settings" color={COLORS.ink} size={23} />
-          </Pressable>
-        )}
-        style={styles.header}
-      />
-
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -222,28 +183,33 @@ export default function AccountScreen({
           )}
         </View>
 
-        {restorePending && !loading && !editing && !restoreNoticeHidden && (
+        {restorePending && !loading && !user && (
           <View style={styles.restoreNotice}>
-            <AppLineIcon name="info" color={COLORS.goldInk} size={17} />
-            <Text accessibilityLiveRegion="polite" style={styles.restoreText}>暂时无法恢复上次登录</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="重试恢复登录"
-              accessibilityState={{ disabled: accountDisabled, busy: accountBusy }}
-              disabled={accountDisabled}
-              onPress={retryRestore}
-              style={[styles.noticeAction, accountDisabled && styles.disabled]}
-            >
-              <Text style={styles.noticeActionLabel}>{accountBusy ? '恢复中…' : '重试'}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="隐藏登录提示"
-              onPress={() => setRestoreNoticeHidden(true)}
-              style={styles.dismissNotice}
-            >
-              <AppLineIcon name="close" color={COLORS.goldInk} size={16} />
-            </Pressable>
+            <View style={styles.restoreRow}>
+              <AppLineIcon name="info" color={COLORS.goldInk} size={17} />
+              <Text accessibilityLiveRegion="polite" style={styles.restoreText}>暂时无法恢复上次登录</Text>
+            </View>
+            <View style={styles.restoreActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重试恢复登录"
+                accessibilityState={{ disabled: accountDisabled, busy: accountBusy }}
+                disabled={accountDisabled}
+                onPress={onRetrySession}
+                style={[styles.noticeAction, accountDisabled && styles.disabled]}
+              >
+                <Text style={styles.noticeActionLabel}>{accountBusy ? '恢复中…' : '重试'}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: accountDisabled }}
+                disabled={accountDisabled}
+                onPress={onSignOut}
+                style={[styles.noticeAction, accountDisabled && styles.disabled]}
+              >
+                <Text style={[styles.noticeActionLabel, styles.destructive]}>清除上次登录</Text>
+              </Pressable>
+            </View>
           </View>
         )}
 
@@ -262,38 +228,16 @@ export default function AccountScreen({
           <Text accessibilityLiveRegion="polite" style={styles.secondary}>昵称已保存</Text>
         )}
 
-        {!loading && !editing && (
+        {!loading && (
           <AccountActivitySections
             {...activityProps}
             commerceReady={profileReady}
             disabled={accountDisabled}
             signedIn={user !== null}
+            onSignOut={onSignOut}
           />
         )}
       </ScrollView>
-
-      <BottomSheet
-        visible={active && settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        title="账号设置"
-      >
-        <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
-          {profileReady && (
-            <SettingsAction label={nicknameAction} onPress={beginEditing} disabled={accountDisabled} />
-          )}
-          {restorePending && !user && (
-            <>
-              <SettingsAction label="重试恢复登录" onPress={retryRestore} disabled={accountDisabled} />
-              <SettingsAction
-                label="清除上次登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive
-              />
-            </>
-          )}
-          {user && (
-            <SettingsAction label="退出登录" onPress={confirmSessionRemoval} disabled={accountDisabled} destructive />
-          )}
-        </ScrollView>
-      </BottomSheet>
     </View>
   );
 }
@@ -318,43 +262,10 @@ function ProfileButton({ label, onPress, disabled, primary, busy }: {
   );
 }
 
-function SettingsAction({ label, onPress, disabled, destructive }: {
-  label: string;
-  onPress: () => void;
-  disabled: boolean;
-  destructive?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.settingsAction, disabled && styles.disabled]}
-    >
-      <Text style={[styles.serviceName, destructive && styles.destructive]}>{label}</Text>
-      <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={16} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.canvas },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
-  header: {
-    minHeight: 58,
-    paddingLeft: 16,
-    paddingRight: 8,
-    borderBottomWidth: 0,
-  },
-  settingsButton: {
-    minWidth: LAYOUT.minTouchTarget,
-    minHeight: LAYOUT.minTouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-  },
+  content: { paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   profileCard: {
     padding: 16,
     borderRadius: 18,
@@ -410,15 +321,13 @@ const styles = StyleSheet.create({
   },
   formFeedback: { color: COLORS.gold, fontSize: 13, lineHeight: 19 },
   restoreNotice: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 7,
     backgroundColor: COLORS.noticeSurface,
     borderRadius: 12,
-    paddingLeft: 12,
-    paddingRight: 3,
+    paddingHorizontal: 12,
+    paddingTop: 3,
   },
+  restoreRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  restoreActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   storageNotice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -444,37 +353,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   noticeActionLabel: { color: COLORS.goldInk, fontSize: 13, fontWeight: '700' },
-  dismissNotice: {
-    width: LAYOUT.minTouchTarget,
-    minHeight: LAYOUT.minTouchTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   secondary: { color: COLORS.inkMuted, fontSize: 13, lineHeight: 19, flexShrink: 1 },
-  serviceName: { color: COLORS.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
-  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(28,27,24,0.48)' },
-  settingsSheet: {
-    flexShrink: 1,
-    gap: 4,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    backgroundColor: COLORS.surface,
-  },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  settingsTitle: { flexShrink: 1, color: COLORS.ink, fontSize: 20, fontWeight: '800' },
-  sheetScroll: { flexGrow: 0, flexShrink: 1 },
-  settingsAction: {
-    minHeight: LAYOUT.minTouchTarget,
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.line,
-    paddingVertical: 9,
-  },
   destructive: { color: COLORS.danger },
   disabled: { opacity: 0.6 },
 });

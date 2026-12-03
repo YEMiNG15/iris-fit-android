@@ -502,7 +502,7 @@ export default function TryOnScreen({
             onPress={() => onToggleFavorite(displayedProduct)}
             style={[styles.favoriteButton, !productAvailable && styles.buttonDisabled]}
           >
-            <Text style={[styles.favoriteText, favorite && styles.favoriteSelected]}>{favorite ? '♥' : '♡'}</Text>
+            <Text style={[styles.favoriteText, favorite && styles.favoriteSelected]}>{favorite ? '♥\uFE0E' : '♡'}</Text>
           </Pressable>
         )}
       />

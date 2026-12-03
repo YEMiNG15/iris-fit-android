@@ -10,7 +10,7 @@ import ProductVariantOptions from '../components/ProductVariantOptions';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
 import { ScreenHeader } from '../components/ui';
-import { getLensById } from '../data/catalog';
+import { formatPriceCents, getLensById } from '../data/catalog';
 import { COLORS, FONTS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
 
@@ -43,6 +43,9 @@ export default function ProductDetailScreen({
   const [selectedId, setSelectedId] = useState<string>();
   const variants = product.variants ?? [];
   const selectedVariant = variants.find((variant) => variant.id === selectedId && variant.available !== false);
+  const packSpec = selectedVariant
+    ? selectedVariant.packSpec ?? product.packSpec
+    : variants.length ? '可选规格' : product.packSpec;
   const unitPrice = selectedVariant?.priceCents ?? (variants.length ? undefined : product.priceCents);
   const lens = getLensById(lensesById, product.lensId);
   const lensState = lensStates[product.lensId];
@@ -53,6 +56,7 @@ export default function ProductDetailScreen({
     { label: '着色直径', value: product.graphicDiameterMm },
   ];
   const secondarySpecs = [
+    { label: '包装规格', value: packSpec },
     { label: '总直径', value: product.diameterMm },
     { label: '含水量', value: product.waterContent },
     { label: '基弧', value: product.baseCurveMm },
@@ -95,11 +99,9 @@ export default function ProductDetailScreen({
             <View style={styles.darkPill}>
               <Text style={styles.darkPillText}>{product.wearCycle}</Text>
             </View>
-            {variants.length > 0 && (
-              <View style={styles.darkPill}>
-                <Text style={styles.darkPillText}>可选规格</Text>
-              </View>
-            )}
+            <View style={styles.darkPill}>
+              <Text style={styles.darkPillText}>{packSpec}</Text>
+            </View>
             <View style={styles.darkAccentPill}>
               <Text style={styles.darkAccentPillText}>{product.toneLabel}</Text>
             </View>
@@ -130,11 +132,13 @@ export default function ProductDetailScreen({
             </Text>
             <Text style={styles.subtitle}>{product.subtitle}</Text>
             <View style={styles.priceWrap}>
-              {unitPrice === undefined ? (
-                <Text style={styles.rangePrice}>{formatCatalogDisplayPrice(product)}</Text>
+              {variants.length > 0 ? (
+                <Text style={styles.rangePrice}>
+                  {unitPrice === undefined ? formatCatalogDisplayPrice(product) : formatPriceCents(unitPrice)}
+                </Text>
               ) : (
                 <NumberFlow fontFamily={FONTS.numeric}
-                  value={unitPrice / 100}
+                  value={product.priceCents / 100}
                   prefix="¥"
                   decimals={2}
                   fontSize={28}
@@ -143,32 +147,18 @@ export default function ProductDetailScreen({
                 />
               )}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={favorite ? `取消收藏 ${product.name}` : `收藏 ${product.name}`}
-              accessibilityState={{ selected: favorite, disabled: favoriteBusy }}
-              disabled={favoriteBusy}
-              onPress={onToggleFavorite}
-              style={[styles.favoriteButton, favorite && styles.favoriteSelected]}
-            >
-              <Text style={styles.favoriteLabel}>{favorite ? '♥ 已收藏' : '♡ 收藏款式'}</Text>
-            </Pressable>
           </View>
         </View>
 
-        <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>购买规格</Text>
-          {variants.length ? (
+        {variants.length > 0 && (
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.cardTitle}>购买规格</Text>
             <ProductVariantOptions variants={variants} selectedId={selectedVariant?.id} onSelect={setSelectedId} />
-          ) : (
-            <View style={styles.specItem}>
-              <Text style={styles.specValue}>{product.packSpec}</Text>
-            </View>
-          )}
-        </View>
+          </View>
+        )}
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>核心光学参数</Text>
+          <Text accessibilityRole="header" style={styles.cardTitle}>核心参数</Text>
           <View style={styles.heroBentoRow}>
             {heroMetrics.map((metric) => (
               <View key={metric.label} style={styles.heroBentoTile}>
@@ -199,6 +189,18 @@ export default function ProductDetailScreen({
       </ScrollView>
 
       <View style={styles.footer}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? `取消收藏 ${product.name}` : `收藏 ${product.name}`}
+          accessibilityState={{ selected: favorite, busy: favoriteBusy, disabled: favoriteBusy }}
+          disabled={favoriteBusy}
+          feedback={{ haptic: true, hapticType: 'selection' }}
+          pressAnimation={{ scale: 0.96, useSpring: true }}
+          onPress={onToggleFavorite}
+          style={[styles.favoriteButton, favorite && styles.favoriteSelected]}
+        >
+          <Text style={[styles.favoriteLabel, favorite && styles.favoriteLabelSelected]}>{favorite ? '♥\uFE0E' : '♡'}</Text>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`试戴 ${product.name}`}
@@ -354,26 +356,28 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   rangePrice: {
+    fontFamily: FONTS.numeric,
     fontSize: 26,
     fontWeight: '800',
     color: COLORS.gold,
     textAlign: 'center',
   },
   favoriteButton: {
+    width: LAYOUT.minTouchTarget,
     minHeight: LAYOUT.minTouchTarget,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    marginTop: 4,
-    borderRadius: LAYOUT.radiusPill,
+    borderRadius: LAYOUT.radiusButton,
     borderWidth: 1,
-    borderColor: COLORS.lineOnStage,
-    backgroundColor: COLORS.stageRaised,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surface,
   },
   favoriteSelected: {
-    borderColor: COLORS.gold,
-    backgroundColor: COLORS.stageAccentSurface,
+    borderColor: COLORS.goldInk,
+    backgroundColor: COLORS.surfaceWarm,
   },
-  favoriteLabel: { color: COLORS.gold, fontSize: 14, fontWeight: '800' },
+  favoriteLabel: { color: COLORS.ink, fontSize: 23 },
+  favoriteLabelSelected: { color: COLORS.goldInk },
   card: {
     borderRadius: LAYOUT.radiusCard,
     backgroundColor: COLORS.surface,

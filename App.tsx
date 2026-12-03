@@ -475,6 +475,7 @@ function IrisFitShell({
             favoriteCount={favoriteProductIds.length}
             triedCount={activity.tried.length}
             browsedCount={activity.browsed.length}
+            activityReady={activity.status === 'ready'}
             latestOrder={latestOrder}
             storageStatus={commerceStatus}
             onRetry={retryCommerceStorage}

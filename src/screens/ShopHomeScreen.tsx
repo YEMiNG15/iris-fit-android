@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -60,6 +60,10 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
   const [discovery, setDiscovery] = useState<DiscoveryFilters>(EMPTY_DISCOVERY_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const searchRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const resultsRef = useRef<ComponentRef<typeof View>>(null);
+  const scrollToResultsAfterClose = useRef(false);
   const [featuredSelection, setFeaturedSelection] = useState<{ id: string | undefined; index: number }>({
     id: undefined,
     index: 0,
@@ -137,10 +141,25 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
 
   function showAllProducts() {
     Keyboard.dismiss();
+    scrollToResultsAfterClose.current = false;
     setDiscovery(EMPTY_DISCOVERY_FILTERS);
     setCategoryId('all');
     setShowFilters(false);
   }
+
+  const scrollToResults = useCallback(() => {
+    if (!scrollToResultsAfterClose.current) return;
+    requestAnimationFrame(() => {
+      const scroll = scrollRef.current;
+      const content = scroll?.getInnerViewRef();
+      if (!scroll || !content || !scrollToResultsAfterClose.current) return;
+      resultsRef.current?.measureLayout(content, (_left, top) => {
+        if (!scrollToResultsAfterClose.current) return;
+        scrollToResultsAfterClose.current = false;
+        scroll.scrollTo({ y: top, animated: !reducedMotion });
+      });
+    });
+  }, [reducedMotion]);
 
   const layoutTransition = getListLayoutTransition(reducedMotion || hasDiscovery);
   const showInitialSkeleton =
@@ -161,9 +180,19 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={styles.scroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      onKeyboardDidShow={({ endCoordinates }) => {
+        const input = searchRef.current;
+        if (!input?.isFocused()) return;
+        input.measureInWindow((_left, top, _width, height) => {
+          if (input.isFocused() && top + height + 12 > endCoordinates.screenY) {
+            scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, insets.top + 12, true);
+          }
+        });
+      }}
       contentContainerStyle={[
         styles.content,
         { paddingBottom: LAYOUT.floatingDockClearance + insets.bottom },
@@ -230,7 +259,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
         </View>
       ) : (
         <>
-          {!hasDiscovery && !showFilters && featuredProducts.length > 0 && (
+          {featuredProducts.length > 0 && (
             <View style={styles.showcaseSection}>
               <View style={[styles.sectionHeader, styles.showcaseHeader]}>
                 <Text style={styles.sectionTitle}>精选画廊</Text>
@@ -321,6 +350,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
             <View style={styles.searchRow}>
               <View style={[styles.searchField, searchFocused && styles.searchFieldFocused]}>
                 <TextInput
+                  ref={searchRef}
                   accessibilityLabel="搜索商品"
                   placeholder="搜索名称、色系或关键词"
                   placeholderTextColor={COLORS.inkMuted}
@@ -352,6 +382,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                 accessibilityState={{ expanded: showFilters }}
                 onPress={() => {
                   Keyboard.dismiss();
+                  scrollToResultsAfterClose.current = false;
                   setShowFilters((visible) => !visible);
                 }}
                 style={[styles.filterToggle, (showFilters || filterCount > 0) && styles.filterToggleActive]}
@@ -361,7 +392,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                 </Text>
               </Pressable>
             </View>
-            <Collapsible open={showFilters}>
+            <Collapsible open={showFilters} onClosed={scrollToResults}>
               <View style={styles.filterPanel}>
                 <DiscoveryFacet
                   label="色系" options={options.colors} value={discovery.color}
@@ -389,7 +420,14 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                       <Text style={styles.filterToggleText}>重置筛选</Text>
                     </Pressable>
                   )}
-                  <Pressable accessibilityRole="button" onPress={() => setShowFilters(false)} style={styles.showResults}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      scrollToResultsAfterClose.current = true;
+                      setShowFilters(false);
+                    }}
+                    style={styles.showResults}
+                  >
                     <Text style={styles.showResultsText}>查看结果（{visibleProducts.length} 款）</Text>
                   </Pressable>
                 </View>
@@ -399,6 +437,8 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
 
 
           <Animated.View
+            ref={resultsRef}
+            collapsable={false}
             style={styles.catalogSection}
             entering={reducedMotion ? undefined : FadeIn.duration(200)}
           >
