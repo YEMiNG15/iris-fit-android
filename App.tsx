@@ -45,7 +45,7 @@ import {
   getTabEnterAnimation,
   useAppReducedMotion,
 } from './src/theme/motion';
-import { COLORS, SPRINGS } from './src/theme/tokens';
+import { ACCOUNT_COLORS, COLORS, SPRINGS } from './src/theme/tokens';
 import { resolveInitialTryOnMode } from './src/tryOnMode';
 import { getComparisonProductIds } from './src/tryOn/photoComparison';
 import { usePhotoRecovery } from './src/tryOn/usePhotoRecovery';
@@ -223,7 +223,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   function confirmSignOut() {
     if (isCommerceSaving() || accountBusy) return;
     const label = restorePending && !user ? '清除上次登录' : '退出登录';
-    Alert.alert(label, '将清除这台设备保存的登录信息。此账号的本机地址与订单会保留。', [
+    Alert.alert(label, '将清除这台设备保存的登录信息。账号的收藏、购物车、地址和订单仍保存在本机。', [
       { text: '取消', style: 'cancel' },
       {
         text: label,
@@ -412,7 +412,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
       }}
       defaultFeedback={{ haptic: true, hapticType: 'light' }}
     >
-      <View style={styles.container}>
+      <View style={[styles.container, shownTab === 'account' && styles.accountCanvas]}>
         <ScreenLayer active={shownTab === 'shop'} tab>
           <ShopHomeScreen
             onSelectProduct={(selectedProduct) => openProductDetail('shop', selectedProduct.id)}
@@ -698,6 +698,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.lightBg,
+  },
+  accountCanvas: {
+    backgroundColor: ACCOUNT_COLORS.background,
   },
   opening: {
     flex: 1,

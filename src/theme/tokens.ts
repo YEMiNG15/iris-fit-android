@@ -31,9 +31,24 @@ export const COLORS = {
   toastBorder: '#383430',
 } as const;
 
+export const ACCOUNT_COLORS = {
+  background: '#F6F4EF',
+  surface: '#FFFFFF',
+  ink: '#1C1B18',
+  gold: '#E7C99D',
+  accentText: '#80572A',
+  mutedText: '#625C53',
+  outline: '#E4DED3',
+  soft: '#F1EBE0',
+  onDark: '#FCF9F3',
+  mutedOnDark: '#D4C7B7',
+  darkOutline: '#726352',
+  noticeBg: '#F0E8DC',
+} as const;
+
 export const LAYOUT = {
   minTouchTarget: 48,
-  floatingDockHeight: 62,
+  floatingDockHeight: 68,
   floatingDockClearance: 108,
   radiusCard: 20,
   radiusPill: 999,
