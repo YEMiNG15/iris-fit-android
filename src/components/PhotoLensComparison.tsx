@@ -7,18 +7,28 @@ import { MAX_COMPARISON_PRODUCTS } from '../tryOn/photoComparison';
 import type { Product } from '../types/catalog';
 import { Pressable } from './pressable';
 
+export type PhotoComparisonLayout = 'parallel' | 'original';
+const layouts = [
+  { id: 'parallel', label: '并排对比' },
+  { id: 'original', label: '原图对比' },
+] as const;
+
 type PhotoLensComparisonProps = {
   products: readonly Product[];
   selectedProducts: readonly Product[];
   favoriteIds: readonly string[];
   activeProductId: string | null;
   pendingProductId: string | null;
+  layout: PhotoComparisonLayout;
+  showProductTabs: boolean;
+  onChangeLayout: (layout: PhotoComparisonLayout) => void;
   onSelect: (productId: string) => void;
   onToggle: (productId: string) => void;
 };
 
 export default function PhotoLensComparison({
-  products, selectedProducts, favoriteIds, activeProductId, pendingProductId, onSelect, onToggle,
+  products, selectedProducts, favoriteIds, activeProductId, pendingProductId,
+  layout, showProductTabs, onChangeLayout, onSelect, onToggle,
 }: PhotoLensComparisonProps) {
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
@@ -44,7 +54,22 @@ export default function PhotoLensComparison({
           <Text style={styles.editText}>{selectedIds.length === 1 ? '+ 添加款式' : '编辑款式'}</Text>
         </Pressable>
       </View>
-      <View style={styles.swatches} accessibilityRole="tablist">
+      {selectedProducts.length > 1 && (
+        <View style={[styles.layouts, showProductTabs && styles.layoutsBeforeTabs]} accessibilityRole="tablist">
+          {layouts.map(({ id, label }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: layout === id }}
+              onPress={() => onChangeLayout(id)}
+              style={[styles.layoutButton, layout === id && styles.layoutSelected]}
+            >
+              <Text style={[styles.layoutLabel, layout === id && styles.layoutLabelSelected]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {showProductTabs && <View style={styles.swatches} accessibilityRole="tablist">
         {selectedProducts.map(product => {
           const active = product.id === activeProductId;
           const pending = product.id === pendingProductId;
@@ -66,7 +91,7 @@ export default function PhotoLensComparison({
             </Pressable>
           );
         })}
-      </View>
+      </View>}
 
       {editing && (
         <Modal transparent animationType="fade" onRequestClose={() => setEditing(false)}>
@@ -150,6 +175,15 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   editText: { color: COLORS.lightAccentWarm, fontSize: 13, fontWeight: '700' },
+  layouts: { flexDirection: 'row', gap: 5, padding: 3, backgroundColor: COLORS.lightBg, borderRadius: 11 },
+  layoutsBeforeTabs: { marginBottom: 8 },
+  layoutButton: {
+    flex: 1, minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: 'transparent', borderRadius: 8, paddingHorizontal: 4, paddingVertical: 6,
+  },
+  layoutSelected: { backgroundColor: COLORS.lightCardBg, borderColor: COLORS.lightCardBorder },
+  layoutLabel: { color: COLORS.lightTextSecondary, textAlign: 'center', fontSize: 14, fontWeight: '700' },
+  layoutLabelSelected: { color: COLORS.lightAccentWarm },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   swatch: {
     flex: 1, flexBasis: '27%', minHeight: LAYOUT.minTouchTarget,

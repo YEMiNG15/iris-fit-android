@@ -21,7 +21,8 @@ import LensPreview from '../components/LensPreview';
 import LiveTryOnStage from '../components/LiveTryOnStage';
 import { NumberFlow } from '../components/number-flow';
 import PhotoCompare from '../components/PhotoCompare';
-import PhotoLensComparison from '../components/PhotoLensComparison';
+import PhotoLensComparison, { type PhotoComparisonLayout } from '../components/PhotoLensComparison';
+import PhotoSideBySide, { type SideBySideLens } from '../components/PhotoSideBySide';
 import { Pressable } from '../components/pressable';
 import { getProductById } from '../data/catalog';
 import { useAppReducedMotion } from '../theme/motion';
@@ -30,8 +31,9 @@ import { getEyeDetailCrop } from '../tryOnGeometry';
 import { toPhotoInput } from '../tryOnInput';
 import { getComparisonProductIds, getRenderedComparisonProduct, toggleComparisonProduct } from '../tryOn/photoComparison';
 import { pickPhoto } from '../tryOn/photoPicker';
-import type { PhotoInput, PhotoSessionState } from '../tryOn/photoSession';
+import type { PhotoInput, PhotoLens, PhotoSessionState } from '../tryOn/photoSession';
 import { photoWorkspace } from '../tryOn/photoWorkspace';
+import { useSideBySidePhotos } from '../tryOn/useSideBySidePhotos';
 import type { LiveDelegatePreference, LiveRenderMode, TryOnMode } from '../tryOnMode';
 import {
   clearPendingTryOnContext,
@@ -128,6 +130,8 @@ export default function TryOnScreen({
   const { catalog, productsById, lensesById, lensStates, retryLensTexture } = useCatalog();
   const [chosenIds, setChosenIds] = useState<readonly string[]>(initialComparisonIds ?? []);
   const [requestedProductId, setRequestedProductId] = useState(initialActiveProductId ?? product.id);
+  const [comparisonLayout, setComparisonLayout] = useState<PhotoComparisonLayout>('parallel');
+  const [parallelProductId, setParallelProductId] = useState<string | null>(null);
   const comparisonIds = useMemo(() => getComparisonProductIds(
     product.id, chosenIds, id => !!getProductById(productsById, id),
   ), [product.id, chosenIds, productsById]);
@@ -143,15 +147,52 @@ export default function TryOnScreen({
   const candidate = staged?.request.lens?.productId === activeProduct.id
     && staged.request.lens.cacheKey === lensKey ? staged : null;
   const photoProduct = committedProduct ?? activeProduct;
-  const displayedProduct = mode === 'photo' ? photoProduct : product;
+  const showParallelComparison = mode === 'photo' && !cameraOpen && comparisonLayout === 'parallel'
+    && comparisonProducts.length > 1 && !!preview && comparisonIds.includes(photoProduct.id);
+  const parallelProduct = comparisonProducts.find((item) => item.id === parallelProductId) ?? photoProduct;
+  const displayedProduct = showParallelComparison ? parallelProduct : mode === 'photo' ? photoProduct : product;
   const displayedLens = lensStates[displayedProduct.lensId];
   const productAvailable = mode === 'live' || !committedPreview || !!preview;
   const comparing = !!committedPreview && (!preview || photoProduct.id !== activeProduct.id);
   const preparing = lensState?.status === 'downloading';
   const favorite = favoriteProductIds.includes(displayedProduct.id);
 
+  const parallelTargets: PhotoLens[] = [];
+  if (showParallelComparison) {
+    for (const item of comparisonProducts) {
+      if (item.id === photoProduct.id) continue;
+      const texture = lensStates[item.lensId];
+      if (texture?.status === 'ready') {
+        parallelTargets.push({ productId: item.id, uri: texture.uri, cacheKey: texture.cacheKey });
+      }
+    }
+  }
+  const parallel = useSideBySidePhotos(showParallelComparison ? preview?.request.input ?? null : null, parallelTargets);
+  const parallelLenses: SideBySideLens[] = showParallelComparison && preview
+    ? comparisonProducts.map((item) => {
+        if (item.id === photoProduct.id) return { product: item, photo: preview.photo };
+        const state = parallel.states[item.id];
+        const texture = lensStates[item.lensId];
+        const matchesReference = !state?.photo || (state.photo.width === preview.photo.width
+          && state.photo.height === preview.photo.height);
+        const textureError = texture?.status === 'error' ? '镜片纹理加载失败'
+          : texture?.status === 'idle' ? '镜片纹理尚未就绪' : undefined;
+        const error = !matchesReference ? '照片尺寸无法对齐'
+          : textureError ?? state?.error;
+        return {
+          product: item,
+          photo: matchesReference ? state?.photo : undefined,
+          pending: !error && (!state || state.pending),
+          error,
+          canRetry: !!error,
+        };
+      })
+    : [];
+
   const mounted = useRef(false);
-  const lastRecordedPreview = useRef<string | null>(null);
+  const recordedPreviews = useRef<{ input: PhotoInput | null; ids: Map<string, string> }>({
+    input: null, ids: new Map(),
+  });
   const choosingInput = useRef(false);
   const inputGeneration = useRef(0);
   const [photoSession] = useState(() => photoWorkspace.createSession({
@@ -179,12 +220,29 @@ export default function TryOnScreen({
 
   useEffect(() => {
     const productId = preview?.request.lens?.productId;
-    if (mode !== 'photo' || !preview || !productId || lastRecordedPreview.current === preview.photo.resultId) return;
+    if (mode !== 'photo' || !preview || !productId || cameraOpen) return;
     // Older picker markers can restore the preview, but cannot identify its activity history.
     if (legacyRecoveredPhoto && preview.request.input === recoveredPhoto) return;
-    lastRecordedPreview.current = preview.photo.resultId;
-    onTryOnSuccess(productId, 'photo');
-  }, [legacyRecoveredPhoto, mode, onTryOnSuccess, preview, recoveredPhoto]);
+    if (recordedPreviews.current.input !== preview.request.input) {
+      recordedPreviews.current = { input: preview.request.input, ids: new Map() };
+    }
+    const { ids } = recordedPreviews.current;
+    function record(id: string, resultId: string) {
+      if (ids.get(id) === resultId) return;
+      ids.set(id, resultId);
+      onTryOnSuccess(id, 'photo');
+    }
+    record(productId, preview.photo.resultId);
+    if (showParallelComparison) {
+      for (const id of comparisonIds) {
+        const item = parallel.states[id];
+        if (item?.loaded && item.photo?.width === preview.photo.width && item.photo.height === preview.photo.height) {
+          record(id, item.photo.resultId);
+        }
+      }
+    }
+  }, [cameraOpen, comparisonIds, legacyRecoveredPhoto, mode, onTryOnSuccess, parallel.states, preview,
+    recoveredPhoto, showParallelComparison]);
 
   useLayoutEffect(() => {
     photoSession.setLens(lensUri && lensKey
@@ -228,6 +286,31 @@ export default function TryOnScreen({
     }
   }
 
+  function changeComparisonLayout(layout: PhotoComparisonLayout) {
+    if (layout === comparisonLayout) return;
+    if (layout === 'original' && showParallelComparison) {
+      setRequestedProductId(parallelProduct.id);
+    } else if (layout === 'parallel') {
+      setParallelProductId(activeProduct.id);
+    }
+    setComparisonLayout(layout);
+  }
+
+  function retryParallelProduct(productId: string) {
+    const item = comparisonProducts.find((current) => current.id === productId);
+    if (!item) return;
+    const texture = lensStates[item.lensId];
+    if (texture?.status !== 'ready') {
+      void retryLensTexture(item.lensId);
+      return;
+    }
+    const result = parallel.states[productId]?.photo;
+    if (preview && result && (result.width !== preview.photo.width || result.height !== preview.photo.height)) {
+      parallel.settleImage(productId, result.resultId, false);
+    }
+    parallel.retry(productId);
+  }
+
   useEffect(() => {
     if (recoveredPhoto) {
       setMode('photo');
@@ -263,7 +346,7 @@ export default function TryOnScreen({
       source,
       returnPath,
       comparisonProductIds: comparisonIds,
-      activeProductId: activeProduct.id,
+      activeProductId: showParallelComparison ? parallelProduct.id : activeProduct.id,
     });
     const generation = inputGeneration.current;
     try {
@@ -428,7 +511,13 @@ export default function TryOnScreen({
             favoriteIds={favoriteProductIds}
             activeProductId={preview ? photoProduct.id : committedPreview || generating ? null : activeProduct.id}
             pendingProductId={(comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
-            onSelect={selectComparisonProduct}
+            layout={comparisonLayout}
+            showProductTabs={!showParallelComparison}
+            onChangeLayout={changeComparisonLayout}
+            onSelect={(id) => {
+              setParallelProductId(null);
+              selectComparisonProduct(id);
+            }}
             onToggle={id => setChosenIds(current => toggleComparisonProduct(
               getComparisonProductIds(product.id, current, itemId => !!getProductById(productsById, itemId)), id,
             ))}
@@ -454,9 +543,22 @@ export default function TryOnScreen({
             />
           ) : (
             <>
+              {showParallelComparison && preview && (
+                <PhotoSideBySide
+                  lenses={parallelLenses}
+                  referencePhoto={preview.photo}
+                  showFullPhoto={showFullPhoto}
+                  selectedProductId={parallelProduct.id}
+                  onToggleFullPhoto={() => setShowFullPhoto((current) => !current)}
+                  onSelectProduct={setParallelProductId}
+                  onRetry={retryParallelProduct}
+                  onImageSettled={parallel.settleImage}
+                />
+              )}
               {[preview, candidate].map((layer) => {
                 if (!layer) return null;
                 const pending = layer === candidate;
+                if (showParallelComparison && !pending) return null;
                 const eyeCrop = getEyeDetailCrop(layer.photo);
                 const activeCrop = showFullPhoto && !(pending && layer.request.resetView) ? null : eyeCrop;
                 return (
@@ -648,7 +750,8 @@ export default function TryOnScreen({
             key={displayedProduct.id}
             product={displayedProduct}
             onAddToCart={onAddToCart}
-            waitingForComparison={mode === 'photo' && comparing && (loading || preparing || (!!lensUri && !notice))}
+            waitingForComparison={mode === 'photo' && !showParallelComparison && comparing
+              && (loading || preparing || (!!lensUri && !notice))}
             primary
             style={styles.addCartButton}
           />
