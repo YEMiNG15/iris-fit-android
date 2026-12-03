@@ -231,86 +231,6 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
         </View>
       ) : (
         <>
-          <View style={styles.discoverySection}>
-            <View style={styles.searchRow}>
-              <View style={[styles.searchField, searchFocused && styles.searchFieldFocused]}>
-                <TextInput
-                  accessibilityLabel="搜索商品"
-                  placeholder="搜索名称、色系或关键词"
-                  placeholderTextColor={COLORS.lightTextSecondary}
-                  style={styles.searchInput}
-                  value={discovery.query}
-                  maxLength={80}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  onChangeText={(query) => setDiscovery((current) => ({ ...current, query }))}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  onSubmitEditing={Keyboard.dismiss}
-                />
-                {discovery.query.length > 0 && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="清除搜索"
-                    onPress={() => setDiscovery((current) => ({ ...current, query: '' }))}
-                    style={styles.clearSearch}
-                  >
-                    <Text style={styles.clearSearchText}>×</Text>
-                  </Pressable>
-                )}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={filterCount ? `商品筛选，已选 ${filterCount} 项` : '商品筛选'}
-                accessibilityState={{ expanded: showFilters }}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setShowFilters((visible) => !visible);
-                }}
-                style={[styles.filterToggle, (showFilters || filterCount > 0) && styles.filterToggleActive]}
-              >
-                <Text style={[styles.filterToggleText, (showFilters || filterCount > 0) && styles.filterToggleTextActive]}>
-                  {filterCount > 0 ? `筛选 ${filterCount}` : '筛选'}
-                </Text>
-              </Pressable>
-            </View>
-            {showFilters && (
-              <View style={styles.filterPanel}>
-                <DiscoveryFacet
-                  label="色系" options={options.colors} value={discovery.color}
-                  onChange={(color) => setDiscovery((current) => ({ ...current, color }))}
-                />
-                <DiscoveryFacet
-                  label="佩戴周期" options={options.cycles} value={discovery.cycle}
-                  onChange={(cycle) => setDiscovery((current) => ({ ...current, cycle }))}
-                />
-                <DiscoveryFacet
-                  label="价格" options={options.prices} value={discovery.price}
-                  onChange={(price) => setDiscovery((current) => ({ ...current, price }))}
-                />
-                <DiscoveryFacet
-                  label="着色直径" options={options.diameters} value={discovery.diameter}
-                  onChange={(diameter) => setDiscovery((current) => ({ ...current, diameter }))}
-                />
-                <View style={styles.filterActions}>
-                  {filterCount > 0 && (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setDiscovery((current) => ({ ...EMPTY_DISCOVERY_FILTERS, query: current.query }))}
-                      style={styles.resetFilters}
-                    >
-                      <Text style={styles.filterToggleText}>重置筛选</Text>
-                    </Pressable>
-                  )}
-                  <Pressable accessibilityRole="button" onPress={() => setShowFilters(false)} style={styles.showResults}>
-                    <Text style={styles.showResultsText}>查看结果（{visibleProducts.length} 款）</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-          </View>
-
           {!hasDiscovery && !showFilters && featuredProducts.length > 0 && (
             <View style={styles.showcaseSection}>
               <View style={[styles.sectionHeader, styles.showcaseHeader]}>
@@ -397,6 +317,87 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
               )}
             </View>
           )}
+
+          <View style={styles.discoverySection}>
+            <View style={styles.searchRow}>
+              <View style={[styles.searchField, searchFocused && styles.searchFieldFocused]}>
+                <TextInput
+                  accessibilityLabel="搜索商品"
+                  placeholder="搜索名称、色系或关键词"
+                  placeholderTextColor={COLORS.lightTextSecondary}
+                  style={styles.searchInput}
+                  value={discovery.query}
+                  maxLength={80}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  onChangeText={(query) => setDiscovery((current) => ({ ...current, query }))}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  onSubmitEditing={Keyboard.dismiss}
+                />
+                {discovery.query.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清除搜索"
+                    onPress={() => setDiscovery((current) => ({ ...current, query: '' }))}
+                    style={styles.clearSearch}
+                  >
+                    <Text style={styles.clearSearchText}>×</Text>
+                  </Pressable>
+                )}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={filterCount ? `商品筛选，已选 ${filterCount} 项` : '商品筛选'}
+                accessibilityState={{ expanded: showFilters }}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowFilters((visible) => !visible);
+                }}
+                style={[styles.filterToggle, (showFilters || filterCount > 0) && styles.filterToggleActive]}
+              >
+                <Text style={[styles.filterToggleText, (showFilters || filterCount > 0) && styles.filterToggleTextActive]}>
+                  {filterCount > 0 ? `筛选 ${filterCount}` : '筛选'}
+                </Text>
+              </Pressable>
+            </View>
+            {showFilters && (
+              <View style={styles.filterPanel}>
+                <DiscoveryFacet
+                  label="色系" options={options.colors} value={discovery.color}
+                  onChange={(color) => setDiscovery((current) => ({ ...current, color }))}
+                />
+                <DiscoveryFacet
+                  label="佩戴周期" options={options.cycles} value={discovery.cycle}
+                  onChange={(cycle) => setDiscovery((current) => ({ ...current, cycle }))}
+                />
+                <DiscoveryFacet
+                  label="价格" options={options.prices} value={discovery.price}
+                  onChange={(price) => setDiscovery((current) => ({ ...current, price }))}
+                />
+                <DiscoveryFacet
+                  label="着色直径" options={options.diameters} value={discovery.diameter}
+                  onChange={(diameter) => setDiscovery((current) => ({ ...current, diameter }))}
+                />
+                <View style={styles.filterActions}>
+                  {filterCount > 0 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setDiscovery((current) => ({ ...EMPTY_DISCOVERY_FILTERS, query: current.query }))}
+                      style={styles.resetFilters}
+                    >
+                      <Text style={styles.filterToggleText}>重置筛选</Text>
+                    </Pressable>
+                  )}
+                  <Pressable accessibilityRole="button" onPress={() => setShowFilters(false)} style={styles.showResults}>
+                    <Text style={styles.showResultsText}>查看结果（{visibleProducts.length} 款）</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </View>
+
 
           <View style={styles.catalogSection}>
             <View style={styles.catalogStickyHeader}>

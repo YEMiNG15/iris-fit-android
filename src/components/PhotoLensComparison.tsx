@@ -33,6 +33,7 @@ export default function PhotoLensComparison({
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
   const selectedIds = selectedProducts.map(product => product.id);
+  const hasComparison = selectedIds.length > 1;
   const baseId = selectedIds[0];
   const full = selectedIds.length >= MAX_COMPARISON_PRODUCTS;
   const choices = editing
@@ -42,19 +43,19 @@ export default function PhotoLensComparison({
     : [];
 
   return (
-    <View style={styles.panel}>
+    <View style={hasComparison ? styles.panel : undefined}>
       <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.title}>对比款式</Text>
+        {hasComparison && <Text accessibilityRole="header" style={styles.title}>对比款式</Text>}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="编辑对比款式"
+          accessibilityLabel={hasComparison ? '编辑对比款式' : '添加款式对比'}
           onPress={() => setEditing(true)}
-          style={styles.edit}
+          style={[styles.edit, !hasComparison && styles.add]}
         >
-          <Text style={styles.editText}>{selectedIds.length === 1 ? '+ 添加款式' : '编辑款式'}</Text>
+          <Text style={styles.editText}>{hasComparison ? '编辑款式' : '+ 添加款式对比'}</Text>
         </Pressable>
       </View>
-      {selectedProducts.length > 1 && (
+      {hasComparison && (
         <View style={[styles.layouts, showProductTabs && styles.layoutsBeforeTabs]} accessibilityRole="tablist">
           {layouts.map(({ id, label }) => (
             <Pressable
@@ -69,7 +70,7 @@ export default function PhotoLensComparison({
           ))}
         </View>
       )}
-      {showProductTabs && <View style={styles.swatches} accessibilityRole="tablist">
+      {hasComparison && showProductTabs && <View style={styles.swatches} accessibilityRole="tablist">
         {selectedProducts.map(product => {
           const active = product.id === activeProductId;
           const pending = product.id === pendingProductId;
@@ -174,6 +175,7 @@ const styles = StyleSheet.create({
     minHeight: LAYOUT.minTouchTarget, minWidth: LAYOUT.minTouchTarget, paddingHorizontal: 4,
     alignItems: 'center', justifyContent: 'center',
   },
+  add: { paddingHorizontal: 12 },
   editText: { color: COLORS.lightAccentWarm, fontSize: 13, fontWeight: '700' },
   layouts: { flexDirection: 'row', gap: 5, padding: 3, backgroundColor: COLORS.lightBg, borderRadius: 11 },
   layoutsBeforeTabs: { marginBottom: 8 },

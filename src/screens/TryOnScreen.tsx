@@ -130,7 +130,9 @@ export default function TryOnScreen({
   const { catalog, productsById, lensesById, lensStates, retryLensTexture } = useCatalog();
   const [chosenIds, setChosenIds] = useState<readonly string[]>(initialComparisonIds ?? []);
   const [requestedProductId, setRequestedProductId] = useState(initialActiveProductId ?? product.id);
-  const [comparisonLayout, setComparisonLayout] = useState<PhotoComparisonLayout>('parallel');
+  const [comparisonLayout, setComparisonLayout] = useState<PhotoComparisonLayout>(
+    initialComparisonIds?.some(id => id !== product.id) ? 'parallel' : 'original',
+  );
   const [parallelProductId, setParallelProductId] = useState<string | null>(null);
   const comparisonIds = useMemo(() => getComparisonProductIds(
     product.id, chosenIds, id => !!getProductById(productsById, id),
@@ -504,25 +506,6 @@ export default function TryOnScreen({
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {mode === 'photo' && (
-          <PhotoLensComparison
-            products={catalog?.products ?? [product]}
-            selectedProducts={comparisonProducts}
-            favoriteIds={favoriteProductIds}
-            activeProductId={preview ? photoProduct.id : committedPreview || generating ? null : activeProduct.id}
-            pendingProductId={(comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
-            layout={comparisonLayout}
-            showProductTabs={!showParallelComparison}
-            onChangeLayout={changeComparisonLayout}
-            onSelect={(id) => {
-              setParallelProductId(null);
-              selectComparisonProduct(id);
-            }}
-            onToggle={id => setChosenIds(current => toggleComparisonProduct(
-              getComparisonProductIds(product.id, current, itemId => !!getProductById(productsById, itemId)), id,
-            ))}
-          />
-        )}
         <View style={styles.stage}>
           {mode === 'live' ? (
             <LiveTryOnStage
@@ -647,6 +630,26 @@ export default function TryOnScreen({
             </>
           )}
         </View>
+
+        {mode === 'photo' && (preview || comparisonProducts.length > 1) && (
+          <PhotoLensComparison
+            products={catalog?.products ?? [product]}
+            selectedProducts={comparisonProducts}
+            favoriteIds={favoriteProductIds}
+            activeProductId={preview ? photoProduct.id : committedPreview || generating ? null : activeProduct.id}
+            pendingProductId={(comparing || !preview) && (generating || preparing) ? activeProduct.id : null}
+            layout={comparisonLayout}
+            showProductTabs={!showParallelComparison}
+            onChangeLayout={changeComparisonLayout}
+            onSelect={(id) => {
+              setParallelProductId(null);
+              selectComparisonProduct(id);
+            }}
+            onToggle={id => setChosenIds(current => toggleComparisonProduct(
+              getComparisonProductIds(product.id, current, itemId => !!getProductById(productsById, itemId)), id,
+            ))}
+          />
+        )}
 
         {mode === 'photo' && committedPreview && previewNotice && (
           <View style={styles.previewNotice}>

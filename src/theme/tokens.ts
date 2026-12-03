@@ -48,7 +48,7 @@ export const ACCOUNT_COLORS = {
 
 export const LAYOUT = {
   minTouchTarget: 48,
-  floatingDockHeight: 68,
+  floatingDockHeight: 62,
   floatingDockClearance: 108,
   radiusCard: 20,
   radiusPill: 999,
