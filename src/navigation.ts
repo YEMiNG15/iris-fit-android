@@ -3,8 +3,11 @@ import type { PhotoInput } from './tryOn/photoSession';
 
 export type AppTab = 'shop' | 'cart' | 'account';
 
-type BrowseScreen = { screen: 'detail'; productId: string } | { screen: 'cart' } | { screen: 'favorites' };
-export type TryOnSource = 'detail' | 'cart' | 'favorites';
+type AccountBrowseScreen = { screen: 'favorites' } | { screen: 'history'; kind: 'browsed' | 'tried' };
+type AccountInformationRoute = { screen: 'accountInfo'; kind: 'privacy' | 'about' };
+type BrowseScreen = { screen: 'detail'; productId: string } | { screen: 'cart' } | AccountBrowseScreen;
+export type TryOnSource = BrowseScreen['screen'];
+export type AccountScreenRoute = AccountBrowseScreen | AccountInformationRoute;
 
 export type ReturnPath = { tab: AppTab; screens: readonly BrowseScreen[] };
 
@@ -24,7 +27,7 @@ type TryOnScreen = {
   recoveryNotice?: string;
 };
 
-type StackScreen = BrowseScreen | TryOnScreen | OrderScreen | { screen: 'auth' };
+type StackScreen = BrowseScreen | TryOnScreen | OrderScreen | AccountInformationRoute | { screen: 'auth' };
 type Entry = StackScreen & { key: number };
 export type Navigation = { tab: AppTab; stack: readonly Entry[]; nextKey: number };
 
@@ -80,7 +83,7 @@ export function openCart(navigation: Navigation): Navigation {
   const origin = activeScreen(navigation) === 'tryon' ? goBack(navigation) : navigation;
   const screen = activeScreen(origin);
   if (screen === 'cart') return origin;
-  if (screen === 'favorites') return pushScreen(origin, { screen: 'cart' });
+  if (screen === 'favorites' || screen === 'history') return pushScreen(origin, { screen: 'cart' });
   if (screen !== 'detail') return selectTab(origin, 'cart');
 
   const previous = goBack(origin);
@@ -105,12 +108,16 @@ export function removeUnavailableScreens(
 }
 
 export function getReturnPath(navigation: Navigation): ReturnPath {
-  const fromFavorites = navigation.tab === 'account' && navigation.stack[0]?.screen === 'favorites';
+  const accountEntry = navigation.stack[0]?.screen;
+  const fromAccountBrowse = navigation.tab === 'account' && (accountEntry === 'favorites' || accountEntry === 'history');
   return {
-    tab: navigation.tab === 'account' && !fromFavorites ? 'shop' : navigation.tab,
+    tab: navigation.tab === 'account' && !fromAccountBrowse ? 'shop' : navigation.tab,
     screens: navigation.stack.flatMap((entry): BrowseScreen[] => {
       if (entry.screen === 'detail') return [{ screen: 'detail', productId: entry.productId }];
-      if (entry.screen === 'favorites' && fromFavorites) return [{ screen: 'favorites' }];
+      if (fromAccountBrowse) {
+        if (entry.screen === 'favorites') return [{ screen: 'favorites' }];
+        if (entry.screen === 'history') return [{ screen: 'history', kind: entry.kind }];
+      }
       return entry.screen === 'cart' ? [{ screen: 'cart' }] : [];
     }),
   };
@@ -130,13 +137,15 @@ export function parseReturnPath(
   const parsed: BrowseScreen[] = [];
   for (const entry of screens as unknown[]) {
     if (typeof entry !== 'object' || entry === null) return;
-    const { screen, productId: entryProductId } = entry as Record<string, unknown>;
+    const { screen, kind, productId: entryProductId } = entry as Record<string, unknown>;
     const previous = parsed.at(-1)?.screen ?? tab;
     // A temporary cart may have lost the detail that opened it if the product was delisted.
     if (tab === 'account' && parsed.length === 0) {
-      if (screen !== 'favorites') return;
-      parsed.push({ screen: 'favorites' });
-    } else if (screen === 'cart' && tab !== 'cart' && (parsed.length === 0 || previous === 'detail' || previous === 'favorites')
+      if (screen === 'favorites') parsed.push({ screen: 'favorites' });
+      else if (screen === 'history' && (kind === 'browsed' || kind === 'tried')) parsed.push({ screen, kind });
+      else return;
+    } else if (screen === 'cart' && tab !== 'cart'
+      && (parsed.length === 0 || previous === 'detail' || previous === 'favorites' || previous === 'history')
       && !parsed.some((item) => item.screen === 'cart')) {
       parsed.push({ screen: 'cart' });
     } else if (screen === 'detail' && previous !== 'detail'
@@ -159,6 +168,7 @@ export function restoreTryOn(screen: TryOnScreen, path?: ReturnPath): Navigation
   const fallbackPaths: Record<TryOnSource, ReturnPath> = {
     cart: { tab: 'cart', screens: [] },
     favorites: { tab: 'account', screens: [{ screen: 'favorites' }] },
+    history: { tab: 'account', screens: [{ screen: 'history', kind: 'tried' }] },
     detail: { tab: 'shop', screens: [{ screen: 'detail', productId: screen.productId }] },
   };
   const { tab, screens } = path ?? fallbackPaths[screen.source];

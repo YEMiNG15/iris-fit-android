@@ -18,7 +18,7 @@ export function parsePendingTryOnContext(
   if (typeof value !== 'object' || value === null) return null;
   const { productId, source, returnPath, lensId, comparisonProductIds, activeProductId } = value as Record<string, unknown>;
   if (typeof productId !== 'string' || !hasProduct(productId)) return null;
-  if (source === 'detail' || source === 'cart' || source === 'favorites') {
+  if (source === 'detail' || source === 'cart' || source === 'favorites' || source === 'history') {
     const path = parseReturnPath(returnPath, productId, source, hasProduct);
     const comparison = Array.isArray(comparisonProductIds) && comparisonProductIds.length <= MAX_COMPARISON_PRODUCTS
       ? [...new Set(comparisonProductIds.filter((id): id is string => typeof id === 'string' && hasProduct(id)))]

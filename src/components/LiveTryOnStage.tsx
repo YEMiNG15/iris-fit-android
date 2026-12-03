@@ -27,6 +27,7 @@ type LiveTryOnStageProps = {
   onRefreshCameraPermission: () => Promise<PermissionResponse | null>;
   onRetryLensTexture: (lensId: string) => void;
   onSwitchToPhoto: () => void;
+  onTracked: (productId: string, mode: 'live') => void;
 };
 
 function statusMessage(status: LiveTryOnStatusEvent | null): string | null {
@@ -71,6 +72,7 @@ export default function LiveTryOnStage({
   onRefreshCameraPermission,
   onRetryLensTexture,
   onSwitchToPhoto,
+  onTracked,
 }: LiveTryOnStageProps) {
   const [appActive, setAppActive] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
@@ -81,6 +83,7 @@ export default function LiveTryOnStage({
   const [permissionRequestFailed, setPermissionRequestFailed] = useState(false);
   const permissionBusyRef = useRef(false);
   const autoPromptedRef = useRef(false);
+  const recordedProduct = useRef<string | null>(null);
 
   useEffect(() => {
     function updateAppState(foreground: boolean) {
@@ -145,6 +148,14 @@ export default function LiveTryOnStage({
   const cameraError = status?.cameraState === 'failed' || status?.cameraState === 'frame-error';
   const inferenceError = status?.inferenceState === 'failed';
   const trackingBanner = statusMessage(status);
+  const showingLens = textureReady && !compareOriginal && status?.cameraState === 'bound'
+    && status.inferenceState === 'ready' && status.trackingState === 'tracking';
+
+  useEffect(() => {
+    if (!showingLens || recordedProduct.current === product.id) return;
+    recordedProduct.current = product.id;
+    onTracked(product.id, 'live');
+  }, [onTracked, product.id, showingLens]);
 
   useEffect(() => {
     if (!nativeActive) setLiveStatus(null);

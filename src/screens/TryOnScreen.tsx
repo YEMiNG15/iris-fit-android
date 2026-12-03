@@ -57,6 +57,7 @@ type TryOnScreenProps = {
   initialComparisonIds?: readonly string[];
   initialActiveProductId?: string;
   onModeChange: (mode: TryOnMode) => void;
+  onTryOnSuccess: (productId: string, mode: TryOnMode) => void;
   liveRenderMode: LiveRenderMode;
   onLiveRenderModeChange: (mode: LiveRenderMode) => void;
   liveDelegate: LiveDelegatePreference;
@@ -93,6 +94,7 @@ export default function TryOnScreen({
   initialComparisonIds,
   initialActiveProductId,
   onModeChange,
+  onTryOnSuccess,
   liveRenderMode,
   onLiveRenderModeChange,
   liveDelegate,
@@ -145,6 +147,7 @@ export default function TryOnScreen({
   const favorite = favoriteProductIds.includes(displayedProduct.id);
 
   const mounted = useRef(false);
+  const lastRecordedPreview = useRef<string | null>(null);
   const choosingInput = useRef(false);
   const inputGeneration = useRef(0);
   const [photoSession] = useState(() => photoWorkspace.createSession({
@@ -169,6 +172,13 @@ export default function TryOnScreen({
       photoSession.clear(false);
     };
   }, [onCameraOpenChange, photoSession]);
+
+  useEffect(() => {
+    const productId = preview?.request.lens?.productId;
+    if (mode !== 'photo' || !preview || !productId || lastRecordedPreview.current === preview.photo.resultId) return;
+    lastRecordedPreview.current = preview.photo.resultId;
+    onTryOnSuccess(productId, 'photo');
+  }, [mode, onTryOnSuccess, preview]);
 
   useLayoutEffect(() => {
     photoSession.setLens(lensUri && lensKey
@@ -348,7 +358,9 @@ export default function TryOnScreen({
       <View style={styles.headerRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={source === 'cart' ? '返回购物车' : source === 'favorites' ? '返回我的收藏' : '返回商品详情'}
+          accessibilityLabel={source === 'cart' ? '返回购物车'
+            : source === 'favorites' ? '返回我的收藏'
+            : source === 'history' ? '返回记录' : '返回商品详情'}
           onPress={onBack}
           style={styles.backButton}
         >
@@ -431,6 +443,7 @@ export default function TryOnScreen({
               onRefreshCameraPermission={refreshCameraPermission}
               onRetryLensTexture={(lensId) => void retryLensTexture(lensId)}
               onSwitchToPhoto={() => switchMode('photo')}
+              onTracked={onTryOnSuccess}
             />
           ) : (
             <>

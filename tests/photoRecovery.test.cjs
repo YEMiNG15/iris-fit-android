@@ -82,6 +82,33 @@ test('photo recovery restores the active lens and comparison from favorites', as
   assert.equal(unavailable.activeProductId, undefined);
 });
 
+test('photos opened from activity return to the right list after Android recreates the activity', async () => {
+  const history = pushScreen(startNavigation('account'), { screen: 'history', kind: 'browsed' });
+  const tryOn = { screen: 'tryon', productId: 'second', source: 'history' };
+  const direct = pushScreen(history, tryOn);
+  const fromDetail = pushScreen(pushScreen(history, { screen: 'detail', productId: 'second' }), {
+    ...tryOn, source: 'detail',
+  });
+
+  for (const [navigation, source] of [[direct, 'history'], [fromDetail, 'detail']]) {
+    const path = getReturnPath(navigation);
+    const context = parsePendingTryOnContext({ productId: 'second', source, returnPath: path }, hasProduct);
+    const h = setup(context);
+    await h.recovery.check();
+    const recovered = h.arrivals[0];
+    assert.deepEqual(getReturnPath(recovered), path);
+    const origin = source === 'detail' ? goBack(goBack(recovered)) : goBack(recovered);
+    assert.equal(activeScreen(origin), 'history');
+    assert.equal(origin.stack.at(-1).kind, 'browsed');
+    assert.equal(origin.tab, 'account');
+  }
+  assert.equal(activeScreen(goBack(openCart(direct))), 'history');
+  const corrupt = parsePendingTryOnContext({
+    productId: 'second', source: 'history', returnPath: { tab: 'account', screens: [{ screen: 'history', kind: 'other' }] },
+  }, hasProduct);
+  assert.equal(corrupt.returnPath, undefined);
+});
+
 test('missing context and delisted products cannot restore a route and discard the selected file', async () => {
   const context = parsePendingTryOnContext({ productId: 'removed', source: 'detail' }, hasProduct);
   assert.equal(context, null);

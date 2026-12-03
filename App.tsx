@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountProvider, useAccount } from './src/account/AccountContext';
+import { useActivityHistory } from './src/activity/useActivityHistory';
 import { CartProvider, useCart, type CartAddResult } from './src/cart/CartContext';
 import { CatalogProvider, useCatalog } from './src/catalog/CatalogContext';
 import BottomTabBar from './src/components/BottomTabBar';
@@ -25,11 +26,14 @@ import {
   startNavigation,
   updateFromScreen,
   viewTryOnProduct,
+  type AccountScreenRoute,
   type AppTab,
   type TryOnSource,
 } from './src/navigation';
 import { createCheckoutQuote, type CheckoutQuote } from './src/orders/orderLogic';
+import AccountInformationScreen from './src/screens/AccountInformationScreen';
 import AccountScreen from './src/screens/AccountScreen';
+import ActivityHistoryScreen from './src/screens/ActivityHistoryScreen';
 import AddressBookScreen from './src/screens/AddressBookScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import CartScreen from './src/screens/CartScreen';
@@ -66,6 +70,8 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     user, status: accountStatus, configured, busy: accountBusy, restorePending, retrySession,
     signIn, register, signOut,
   } = useAccount();
+  const activity = useActivityHistory(user?.id);
+  const { recordBrowse, recordTryOn } = activity;
   const {
     summary, hydrated, addItem, profileName, orders, commerceStatus, commerceSaving, isCommerceSaving,
     retryCommerceStorage, saveProfileName, addresses, defaultAddressId, saveAddress, removeAddress,
@@ -86,6 +92,8 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   const screen = activeScreen(navigation);
   const screenKey = activeScreenKey(navigation);
   const top = navigation.stack.at(-1);
+  const openDetailId = top?.screen === 'detail' ? top.productId : undefined;
+  const browsingProductId = openDetailId && getProductById(productsById, openDetailId) ? openDetailId : undefined;
   const cartScreenKey = top?.screen === 'cart' ? top.key : 'cart';
   const shownTab = screen === 'shop' || screen === 'cart' || screen === 'account' ? screen : null;
   const shownTabRef = useRef(shownTab);
@@ -135,15 +143,19 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   }, [hasUnavailableScreen, productsById, top, showToast]);
 
   useEffect(() => {
+    if (browsingProductId) recordBrowse(browsingProductId);
+  }, [browsingProductId, recordBrowse]);
+
+  useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (screen === 'shop' || screen === 'tryon') return false;
-      if (checkoutBusyRef.current || isCommerceSaving() || accountBusy) return true;
+      if (checkoutBusyRef.current || isCommerceSaving() || accountBusy || activity.clearing) return true;
       clearToast();
       setNavigation((current) => updateFromScreen(current, screenKey, goBack));
       return true;
     });
     return () => subscription.remove();
-  }, [screen, screenKey, clearToast, isCommerceSaving, accountBusy]);
+  }, [screen, screenKey, clearToast, isCommerceSaving, accountBusy, activity.clearing]);
 
   function openProductDetail(origin: number | AppTab, productId: string) {
     if (isCommerceSaving()) return;
@@ -178,7 +190,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   }
 
   function returnToPreviousScreen(origin: number) {
-    if (checkoutBusyRef.current || isCommerceSaving() || accountBusy) return;
+    if (checkoutBusyRef.current || isCommerceSaving() || accountBusy || activity.clearing) return;
     Keyboard.dismiss();
     clearToast();
     setNavigation((current) => updateFromScreen(current, origin, goBack));
@@ -223,7 +235,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
   function confirmSignOut() {
     if (isCommerceSaving() || accountBusy) return;
     const label = restorePending && !user ? '清除上次登录' : '退出登录';
-    Alert.alert(label, '将清除这台设备保存的登录信息。账号的收藏、购物车、地址和订单仍保存在本机。', [
+    Alert.alert(label, '将清除这台设备保存的登录信息。账号的购物资料和活动记录仍保存在本机。', [
       { text: '取消', style: 'cancel' },
       {
         text: label,
@@ -261,14 +273,12 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, { screen: 'orders' })));
   }
 
-  function openFavorites() {
+  function openAccountPage(route: AccountScreenRoute) {
     if (isCommerceSaving() || accountBusy) return;
     Keyboard.dismiss();
     markUserAction();
     clearToast();
-    setNavigation((current) => updateFromScreen(current, 'account', (previous) => pushScreen(previous, {
-      screen: 'favorites',
-    })));
+    setNavigation((current) => updateFromScreen(current, 'account', (previous) => pushScreen(previous, route)));
   }
 
   function compareFavorites(origin: number, productIds: readonly string[]) {
@@ -287,7 +297,10 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     });
   }
 
-  function openOrder(origin: number, orderId: string) {
+  function openOrder(origin: number | 'account', orderId: string) {
+    if (isCommerceSaving() || accountBusy) return;
+    markUserAction();
+    clearToast();
     setNavigation((current) => updateFromScreen(current, origin, (previous) => pushScreen(previous, {
       screen: 'order', orderId, isNewOrder: false,
     })));
@@ -396,6 +409,8 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
     : undefined;
   const orderHistory = navigation.stack.find((entry) => entry.screen === 'orders');
   const favorites = navigation.stack.find((entry) => entry.screen === 'favorites');
+  const activityHistory = navigation.stack.find((entry) => entry.screen === 'history');
+  const latestOrder = orders[0];
   const favoriteSaving = commerceStatus !== 'ready' || commerceSaving || accountBusy;
   const visibleOrder = top?.screen === 'order' ? orders.find((order) => order.id === top.orderId) : undefined;
   const checkout = navigation.stack.find((entry) => entry.screen === 'checkout');
@@ -443,12 +458,21 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
             addressCount={addresses.length}
             orderCount={orders.length}
             favoriteCount={favoriteProductIds.length}
+            triedCount={activity.tried.length}
+            browsedCount={activity.browsed.length}
+            latestOrder={latestOrder}
             storageStatus={commerceStatus}
             onRetry={retryCommerceStorage}
             onSaveProfileName={saveProfileName}
             onOpenAddresses={() => openAddresses('account')}
             onOpenOrders={() => openOrders('account')}
-            onOpenFavorites={openFavorites}
+            onOpenFavorites={() => openAccountPage({ screen: 'favorites' })}
+            onOpenTryOnHistory={() => openAccountPage({ screen: 'history', kind: 'tried' })}
+            onOpenBrowseHistory={() => openAccountPage({ screen: 'history', kind: 'browsed' })}
+            onOpenPrivacy={() => openAccountPage({ screen: 'accountInfo', kind: 'privacy' })}
+            onOpenAbout={() => openAccountPage({ screen: 'accountInfo', kind: 'about' })}
+            onBrowseShop={() => openTab('shop')}
+            onOpenLatestOrder={() => { if (latestOrder) openOrder('account', latestOrder.id); }}
           />
         </ScreenLayer>
         {favorites && (
@@ -467,6 +491,34 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
             />
           </ScreenLayer>
         )}
+        {activityHistory && (
+          <ScreenLayer key={activityHistory.key} active={activityHistory === top}>
+            <ActivityHistoryScreen
+              kind={activityHistory.kind}
+              entries={activity[activityHistory.kind]}
+              status={activity.status}
+              onRetry={activity.retry}
+              onBack={() => returnToPreviousScreen(activityHistory.key)}
+              onBrowseShop={() => openTab('shop')}
+              onOpenProduct={(id) => openProductDetail(activityHistory.key, id)}
+              onTryOn={(product) => enterTryOn(activityHistory.key, product, 'history')}
+            />
+          </ScreenLayer>
+        )}
+        {top?.screen === 'accountInfo' && (
+          <ScreenLayer key={top.key} active>
+            <AccountInformationScreen
+              kind={top.kind}
+              status={activity.status}
+              browsedCount={activity.browsed.length}
+              triedCount={activity.tried.length}
+              clearing={activity.clearing}
+              onBack={() => returnToPreviousScreen(top.key)}
+              onRetry={activity.retry}
+              onClear={activity.clear}
+            />
+          </ScreenLayer>
+        )}
         {navigation.stack.map((entry, index) => {
           if (entry.screen !== 'detail') return null;
           const detailProduct = getProductById(productsById, entry.productId);
@@ -482,7 +534,9 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
               <ProductDetailScreen
                 product={detailProduct}
                 cartCount={summary.totalQuantity}
-                backLabel={previous === 'cart' ? '返回购物车' : previous === 'favorites' ? '返回我的收藏' : '返回商城'}
+                backLabel={previous === 'cart' ? '返回购物车'
+                  : previous === 'favorites' ? '返回我的收藏'
+                  : previous === 'history' ? '返回记录' : '返回商城'}
                 favorite={favoriteProductIds.includes(detailProduct.id)}
                 favoriteBusy={favoriteSaving}
                 onToggleFavorite={() => void changeFavorite(detailProduct.id)}
@@ -504,6 +558,7 @@ function IrisFitShell({ initialTab }: { initialTab: AppTab }) {
                 lastMode, !!(top.recoveredPhoto || top.recoveryNotice || top.comparisonProductIds?.length),
               )}
               onModeChange={setLastMode}
+              onTryOnSuccess={recordTryOn}
               liveRenderMode={livePreferences.renderMode}
               onLiveRenderModeChange={updateRenderMode}
               liveDelegate={livePreferences.delegatePreference}

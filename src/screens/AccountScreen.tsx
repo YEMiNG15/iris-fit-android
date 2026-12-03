@@ -4,20 +4,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import AccountActivitySections, { type AccountActivitySectionsProps } from '../components/AccountActivitySections';
 import AppLineIcon from '../components/AppLineIcon';
 import { Pressable } from '../components/pressable';
 import { MAX_PROFILE_NAME_LENGTH, normalizeNewProfileName } from '../orders/orderLogic';
 import { ACCOUNT_COLORS, COLORS, LAYOUT } from '../theme/tokens';
 
-type AccountScreenProps = {
+type AccountScreenProps = Omit<AccountActivitySectionsProps, 'commerceReady' | 'disabled' | 'signedIn'> & {
   profileName: string;
-  orderCount: number;
-  favoriteCount: number;
   storageStatus: 'loading' | 'ready' | 'error';
   onRetry: () => void;
   onSaveProfileName: (name: string) => Promise<boolean>;
-  onOpenOrders: () => void;
-  onOpenFavorites: () => void;
   user: { id: string; username: string } | null;
   accountStatus: 'loading' | 'guest' | 'signed-in';
   accountBusy: boolean;
@@ -25,15 +22,12 @@ type AccountScreenProps = {
   onRetrySession: () => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
-  addressCount: number;
-  onOpenAddresses: () => void;
   active: boolean;
 };
 
 export default function AccountScreen({
-  profileName, orderCount, favoriteCount, storageStatus, onRetry, onSaveProfileName, onOpenOrders, onOpenFavorites,
-  user, accountStatus, accountBusy, restorePending, onRetrySession, onOpenAuth,
-  onSignOut, addressCount, onOpenAddresses, active,
+  profileName, storageStatus, onRetry, onSaveProfileName, user, accountStatus, accountBusy, restorePending,
+  onRetrySession, onOpenAuth, onSignOut, active, ...activityProps
 }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState(false);
@@ -50,7 +44,7 @@ export default function AccountScreen({
   const accountDisabled = accountBusy || loading || saving;
   const canOpenSettings = !accountDisabled && !editing && (profileReady || user !== null || restorePending);
   const name = profileName || user?.username || '访客用户';
-  const identity = user ? (profileName ? `账号 ${user.username}` : '已登录') : (profileName ? '访客身份' : null);
+  const identity = user ? (profileName ? `账号 ${user.username}` : '已登录') : '访客可直接试戴和收藏';
   const nicknameAction = profileName ? '编辑昵称' : '设置昵称';
 
   useEffect(() => {
@@ -198,7 +192,7 @@ export default function AccountScreen({
                 </View>
                 <View style={styles.profileCopy}>
                   <Text accessibilityRole="header" style={styles.profileName}>{name}</Text>
-                  {identity && <Text style={styles.profileDetail}>{identity}</Text>}
+                  <Text style={styles.profileDetail}>{identity}</Text>
                 </View>
               </View>
               {(!user || profileReady) && (
@@ -261,34 +255,13 @@ export default function AccountScreen({
           <Text accessibilityLiveRegion="polite" style={styles.secondary}>昵称已保存</Text>
         )}
 
-        {profileReady && !editing && (
-          <>
-            <View style={styles.services}>
-              <Text accessibilityRole="header" style={styles.serviceHeading}>我的服务</Text>
-              <View style={styles.serviceCard}>
-                <AccountRow
-                  icon="heart" title="我的收藏" detail={favoriteCount > 0 ? `${favoriteCount} 款已收藏` : '找回喜欢的款式'}
-                  disabled={accountDisabled} onPress={onOpenFavorites}
-                />
-                <View style={styles.menuDivider} />
-                <AccountRow
-                  icon="bag" title="我的订单" detail={orderCount > 0 ? `${orderCount} 笔模拟订单` : '暂无模拟订单'}
-                  disabled={accountDisabled} onPress={onOpenOrders}
-                />
-                <View style={styles.menuDivider} />
-                <AccountRow
-                  icon="pin" title="收货地址" detail={addressCount > 0 ? `${addressCount} 条常用地址` : '管理收货信息'}
-                  disabled={accountDisabled} onPress={onOpenAddresses}
-                />
-              </View>
-            </View>
-            <View style={styles.privacyLine}>
-              <AppLineIcon name="shield" color={ACCOUNT_COLORS.mutedText} size={15} />
-              <Text style={styles.secondary}>
-                {user ? '此账号的购物资料仅保存在当前设备' : '访客的购物资料仅保存在当前设备'}
-              </Text>
-            </View>
-          </>
+        {!loading && !editing && (
+          <AccountActivitySections
+            {...activityProps}
+            commerceReady={profileReady}
+            disabled={accountDisabled}
+            signedIn={user !== null}
+          />
         )}
       </ScrollView>
 
@@ -356,32 +329,6 @@ function ProfileButton({ label, onPress, disabled, primary, busy }: {
       style={[styles.profileButton, primary && styles.primaryButton, disabled && styles.disabled]}
     >
       <Text style={[styles.profileButtonLabel, primary && styles.primaryLabel]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function AccountRow({ icon, title, detail, disabled, onPress }: {
-  icon: 'heart' | 'bag' | 'pin';
-  title: string;
-  detail: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}，${detail}`}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.serviceRow, disabled && styles.disabled]}
-    >
-      <AppLineIcon name={icon} color={ACCOUNT_COLORS.accentText} size={23} />
-      <View style={styles.serviceCopy}>
-        <Text style={styles.serviceName}>{title}</Text>
-        <Text style={styles.secondary}>{detail}</Text>
-      </View>
-      <AppLineIcon name="chevron-right" color={ACCOUNT_COLORS.mutedText} size={16} />
     </Pressable>
   );
 }
@@ -517,26 +464,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondary: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, lineHeight: 19, flexShrink: 1 },
-  services: { gap: 8 },
-  serviceHeading: { color: ACCOUNT_COLORS.mutedText, fontSize: 13, fontWeight: '700', marginLeft: 3 },
-  serviceCard: {
-    borderRadius: 16,
-    backgroundColor: ACCOUNT_COLORS.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: ACCOUNT_COLORS.outline,
-  },
-  serviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 60,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  serviceCopy: { flex: 1, gap: 2 },
   serviceName: { color: ACCOUNT_COLORS.ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
-  menuDivider: { marginLeft: 49, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ACCOUNT_COLORS.outline },
-  privacyLine: { flexDirection: 'row', gap: 6, justifyContent: 'center', alignItems: 'center', paddingTop: 2 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(28,27,24,0.48)' },
   settingsSheet: {
     flexShrink: 1,
