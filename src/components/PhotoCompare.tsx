@@ -16,8 +16,6 @@ type PhotoCompareProps = {
 export default function PhotoCompare({
   photo, crop, maxHeight, split, animateReveal, active, onImagesSettled,
 }: PhotoCompareProps) {
-  const settle = (loaded: boolean) => onImagesSettled(photo.resultId, loaded);
-
   return (
     <PhotoWipe
       photo={photo}
@@ -26,8 +24,9 @@ export default function PhotoCompare({
       split={split}
       animateReveal={animateReveal}
       active={active}
-      before={{ uri: photo.originalUri, label: '原图', onSettled: settle }}
-      after={{ uri: photo.previewUri, label: '试戴', onSettled: settle }}
+      before={{ uri: photo.originalUri, label: '原图' }}
+      after={{ uri: photo.previewUri, label: '试戴' }}
+      onImagesSettled={(loaded) => onImagesSettled(photo.resultId, loaded)}
       accessibilityLabel="原图与试戴对比"
       accessibilityHint="增减可调整原图所占比例"
       testID="photo-compare"

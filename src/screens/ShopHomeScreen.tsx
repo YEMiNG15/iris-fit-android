@@ -7,6 +7,7 @@ import { useCatalog } from '../catalog/CatalogContext';
 import {
   EMPTY_DISCOVERY_FILTERS,
   filterCatalogProducts,
+  formatCatalogDisplayPackSpec,
   formatCatalogDisplayPrice,
   getDiscoveryOptions,
   type DiscoveryFilters,
@@ -320,7 +321,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                     <View style={styles.heroFooter}>
                       <View>
                         <Text style={styles.heroPrice}>{formatCatalogDisplayPrice(product)}</Text>
-                        <Text style={styles.heroSpec}>{product.packSpec}</Text>
+                        <Text style={styles.heroSpec}>{formatCatalogDisplayPackSpec(product)}</Text>
                       </View>
                       <View style={styles.heroCta}>
                         <Text style={styles.heroCtaText}>查看详情</Text>
@@ -515,7 +516,7 @@ export default function ShopHomeScreen({ onSelectProduct, onNotify }: ShopHomeSc
                           <Text style={styles.productSubtitle}>{product.subtitle}</Text>
                           <View style={styles.tagRow}>
                             <View style={styles.metaBadge}>
-                              <Text style={styles.metaBadgeText}>{product.packSpec}</Text>
+                              <Text style={styles.metaBadgeText}>{formatCatalogDisplayPackSpec(product)}</Text>
                             </View>
                             <View style={styles.metaBadge}>
                               <Text style={styles.metaBadgeText}>着色 {product.graphicDiameterMm}</Text>

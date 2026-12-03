@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const {
   EMPTY_DISCOVERY_FILTERS,
   filterCatalogProducts,
+  formatCatalogDisplayPackSpec,
   formatCatalogDisplayPrice,
   getColorFamily,
   getDiscoveryOptions,
@@ -21,6 +22,15 @@ const catalog = (...products) => ({
 const find = (catalogData, filters) => filterCatalogProducts(catalogData, {
   ...EMPTY_DISCOVERY_FILTERS, ...filters,
 }).map(({ id }) => id);
+
+test('catalog cards describe selectable packs without advertising the legacy pack', () => {
+  const variant = { id: 'small', label: '小盒', packSpec: '5 片装', priceCents: 8900 };
+  const multi = product('multi', { packSpec: '20 片装', variants: [variant] });
+  assert.equal(formatCatalogDisplayPackSpec(product('single')), '2 片装');
+  assert.equal(formatCatalogDisplayPackSpec(multi), '可选规格');
+  assert.equal(formatCatalogDisplayPackSpec(multi, variant), '5 片装');
+  assert.equal(formatCatalogDisplayPackSpec(multi, { ...variant, packSpec: undefined }), '20 片装');
+});
 
 test('search matches name, descriptions, category, and color across normalized terms', () => {
   const gray = product('gray', {

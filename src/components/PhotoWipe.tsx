@@ -40,6 +40,7 @@ type PhotoWipeProps = {
   accessibilityLabel: string;
   accessibilityHint?: string;
   onDragStart?: () => void;
+  onImagesSettled?: (loaded: boolean) => void;
   testID?: string;
   sliderTestID?: string;
 };
@@ -56,7 +57,7 @@ function labelOpacity(exposedWidth: number) {
 
 export default function PhotoWipe({
   photo, crop, maxHeight, before, after, split, animateReveal, active,
-  accessibilityLabel, accessibilityHint, onDragStart, testID, sliderTestID,
+  accessibilityLabel, accessibilityHint, onDragStart, onImagesSettled, testID, sliderTestID,
 }: PhotoWipeProps) {
   const reducedMotion = useAppReducedMotion();
   const [availableWidth, setAvailableWidth] = useState(0);
@@ -87,9 +88,9 @@ export default function PhotoWipe({
   }, [active, reveal, revealOnMount]);
 
   function finishImage(layer: 'original' | 'preview', success: boolean) {
+    (layer === 'original' ? before : after).onSettled?.(success);
     const loaded = recordImageLoad(layer, success);
-    if (loaded === undefined) return;
-    (layer === 'original' ? before : after).onSettled?.(loaded);
+    if (loaded !== undefined) onImagesSettled?.(loaded);
   }
 
   function comparisonGesture(inset: number, isRail: boolean) {

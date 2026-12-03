@@ -13,7 +13,7 @@ import {
 import { useSharedValue } from 'react-native-reanimated';
 
 import type { TryOnResult } from '../../modules/iris-fit/src/IrisFitModule';
-import { formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
+import { formatCatalogDisplayPackSpec, formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
 import { useCatalog } from '../catalog/CatalogContext';
 import type { CartAddResult } from '../cart/CartContext';
 import AddToCartButton from '../components/AddToCartButton';
@@ -32,7 +32,10 @@ import { useAppReducedMotion } from '../theme/motion';
 import { COLORS, FONTS, SPRINGS } from '../theme/tokens';
 import { getEyeDetailCrop } from '../tryOnGeometry';
 import { toPhotoInput } from '../tryOnInput';
-import { getComparisonProductIds, getRenderedComparisonProduct, toggleComparisonProduct } from '../tryOn/photoComparison';
+import {
+  getComparisonProductIds, getComparisonTextureError, getRenderedComparisonProduct, getWipeSecondaryId,
+  toggleComparisonProduct,
+} from '../tryOn/photoComparison';
 import { pickPhoto } from '../tryOn/photoPicker';
 import type { PhotoInput, PhotoLens, PhotoSessionState } from '../tryOn/photoSession';
 import { photoWorkspace } from '../tryOn/photoWorkspace';
@@ -157,10 +160,10 @@ export default function TryOnScreen({
     && comparisonProducts.length > 1 && !!preview && comparisonIds.includes(photoProduct.id);
   const showParallelComparison = showComparisonStage && comparisonLayout === 'parallel';
   const showWipeComparison = showComparisonStage && comparisonLayout === 'wipe';
-  const fallbackProduct = comparisonLayout === 'wipe'
-    ? comparisonProducts.find((item) => item.id !== photoProduct.id) ?? photoProduct
-    : photoProduct;
-  const parallelProduct = comparisonProducts.find((item) => item.id === parallelProductId) ?? fallbackProduct;
+  const comparisonProductId = comparisonLayout === 'wipe'
+    ? getWipeSecondaryId(comparisonIds, photoProduct.id, parallelProductId)
+    : parallelProductId;
+  const parallelProduct = comparisonProducts.find((item) => item.id === comparisonProductId) ?? photoProduct;
   const displayedProduct = showComparisonStage ? parallelProduct : mode === 'photo' ? photoProduct : product;
   const displayedLens = lensStates[displayedProduct.lensId];
   const productAvailable = mode === 'live' || !committedPreview || !!preview;
@@ -186,10 +189,8 @@ export default function TryOnScreen({
         const texture = lensStates[item.lensId];
         const matchesReference = !state?.photo || (state.photo.width === preview.photo.width
           && state.photo.height === preview.photo.height);
-        const textureError = texture?.status === 'error' ? '镜片纹理加载失败'
-          : texture?.status === 'idle' ? '镜片纹理尚未就绪' : undefined;
         const error = !matchesReference ? '照片尺寸无法对齐'
-          : textureError ?? state?.error;
+          : getComparisonTextureError(texture?.status) ?? state?.error;
         return {
           product: item,
           photo: matchesReference ? state?.photo : undefined,
@@ -200,9 +201,11 @@ export default function TryOnScreen({
       })
     : [];
   const wipeState = showWipeComparison ? parallel.states[parallelProduct.id] : undefined;
-  const wipePhoto = parallelProduct.id === photoProduct.id ? preview?.photo : wipeState?.photo;
-  const wipePending = showWipeComparison && !wipeState?.error && (!wipeState || wipeState.pending);
-  const wipeError = showWipeComparison ? wipeState?.error : undefined;
+  const wipePhoto = wipeState?.photo;
+  const wipeError = showWipeComparison
+    ? getComparisonTextureError(lensStates[parallelProduct.lensId]?.status) ?? wipeState?.error
+    : undefined;
+  const wipePending = showWipeComparison && !wipeError && (!wipeState || wipeState.pending);
   const wipeAligned = !!wipePhoto && !!preview
     && wipePhoto.width === preview.photo.width && wipePhoto.height === preview.photo.height;
 
@@ -328,9 +331,7 @@ export default function TryOnScreen({
       setParallelProductId(activeProduct.id);
     } else if (layout === 'wipe') {
       setWipeSwapped(false);
-      setParallelProductId((current) => current
-        ?? comparisonProducts.find((item) => item.id !== photoProduct.id)?.id
-        ?? null);
+      setParallelProductId((current) => getWipeSecondaryId(comparisonIds, photoProduct.id, current) ?? null);
     }
     setComparisonLayout(layout);
   }
@@ -614,13 +615,11 @@ export default function TryOnScreen({
                         : {
                             uri: preview.photo.previewUri,
                             label: photoProduct.name,
-                            onSettled: (loaded) => photoSession.settleImages(preview.photo.resultId, loaded),
                           }}
                       after={wipeSwapped
                         ? {
                             uri: preview.photo.previewUri,
                             label: photoProduct.name,
-                            onSettled: (loaded) => photoSession.settleImages(preview.photo.resultId, loaded),
                           }
                         : {
                             uri: wipePhoto.previewUri,
@@ -880,7 +879,7 @@ export default function TryOnScreen({
               {displayedProduct.name}
             </Text>
             <View style={styles.productMetaRow}>
-              <Text style={styles.productSpec}>{displayedProduct.variants?.length ? '可选规格' : displayedProduct.packSpec}</Text>
+              <Text style={styles.productSpec}>{formatCatalogDisplayPackSpec(displayedProduct)}</Text>
               <Text style={styles.productDot}>·</Text>
               {displayedProduct.variants?.length ? (
                 <Text style={styles.productPrice}>{formatCatalogDisplayPrice(displayedProduct)}</Text>

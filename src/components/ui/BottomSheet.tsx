@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable as RNPressable, StyleSheet, Text, View,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming,
 } from 'react-native-reanimated';
@@ -90,55 +90,58 @@ export default function BottomSheet({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Animated.View style={[styles.backdrop, backdropStyle]}>
-          <RNPressable
-            accessibilityRole={dismissible ? 'button' : undefined}
-            accessibilityLabel={dismissible ? '关闭弹层' : undefined}
-            disabled={!dismissible}
-            onPress={onClose}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-        <Animated.View
-          accessibilityViewIsModal
-          onLayout={({ nativeEvent }) => setPanelHeight(nativeEvent.layout.height)}
-          style={[
-            styles.panel,
-            { maxHeight, paddingBottom: Math.max(SPACE.lg, insets.bottom + SPACE.sm) },
-            panelStyle,
-          ]}
+      <GestureHandlerRootView style={styles.gestureRoot}>
+        <KeyboardAvoidingView
+          style={styles.root}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <GestureDetector gesture={pan}>
-            <View style={styles.handleArea}>
-              <Animated.View style={[styles.handle, handleStyle]} />
-            </View>
-          </GestureDetector>
-          {title && (
-            <View style={styles.header}>
-              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-              <RNPressable
-                accessibilityRole="button"
-                accessibilityLabel="关闭"
-                onPress={onClose}
-                style={styles.close}
-              >
-                <AppLineIcon name="close" color={COLORS.inkMuted} size={20} />
-              </RNPressable>
-            </View>
-          )}
-          <View style={styles.content}>{children}</View>
-          {footer && <View style={styles.footer}>{footer}</View>}
-        </Animated.View>
-      </KeyboardAvoidingView>
+          <Animated.View style={[styles.backdrop, backdropStyle]}>
+            <RNPressable
+              accessibilityRole={dismissible ? 'button' : undefined}
+              accessibilityLabel={dismissible ? '关闭弹层' : undefined}
+              disabled={!dismissible}
+              onPress={onClose}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+          <Animated.View
+            accessibilityViewIsModal
+            onLayout={({ nativeEvent }) => setPanelHeight(nativeEvent.layout.height)}
+            style={[
+              styles.panel,
+              { maxHeight, paddingBottom: Math.max(SPACE.lg, insets.bottom + SPACE.sm) },
+              panelStyle,
+            ]}
+          >
+            <GestureDetector gesture={pan}>
+              <View collapsable={false} style={styles.handleArea}>
+                <Animated.View style={[styles.handle, handleStyle]} />
+              </View>
+            </GestureDetector>
+            {title && (
+              <View style={styles.header}>
+                <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+                <RNPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭"
+                  onPress={onClose}
+                  style={styles.close}
+                >
+                  <AppLineIcon name="close" color={COLORS.inkMuted} size={20} />
+                </RNPressable>
+              </View>
+            )}
+            <View style={styles.content}>{children}</View>
+            {footer && <View style={styles.footer}>{footer}</View>}
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  gestureRoot: { flex: 1 },
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: {
     ...StyleSheet.absoluteFill,

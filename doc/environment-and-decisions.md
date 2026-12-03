@@ -44,6 +44,8 @@
 
 ## 真机构建和验证
 
+如需验证账号，在另一个终端从仓库根目录运行 `npm run account:server`。服务默认监听 `127.0.0.1:8787`。在构建终端执行 `export EXPO_PUBLIC_IRIS_FIT_ACCOUNT_URL=http://127.0.0.1:8787`，再执行下方的 Expo prebuild 和构建。Prebuild 会为回环地址生成 Android 网络配置。连接测试机后，对同一设备执行 `"$ANDROID_HOME/platform-tools/adb" -s "$DEVICE_SERIAL" reverse tcp:8787 tcp:8787`。验证结束后关闭服务并移除该转发。
+
 1. 在仓库根目录执行以下命令。使用 nvm 时，可先执行 `nvm use` 加载 [.nvmrc](../.nvmrc) 中的 Node.js 版本。
 
    ```sh

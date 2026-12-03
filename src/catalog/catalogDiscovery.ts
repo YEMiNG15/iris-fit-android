@@ -1,5 +1,5 @@
 import { formatPriceCents } from '../data/catalog';
-import type { CatalogData, Product } from '../types/catalog';
+import type { CatalogData, Product, ProductVariant } from '../types/catalog';
 
 const COLOR_FAMILIES = [
   { id: 'brown', label: '棕色系', swatch: '#986947', pattern: /棕|褐|摩卡|brown/iu },
@@ -97,6 +97,11 @@ export function formatCatalogDisplayPrice(product: Product): string {
     high = Math.max(high, price);
   }
   return low === high ? formatPriceCents(low) : `${formatPriceCents(low)}–${formatPriceCents(high)}`;
+}
+
+export function formatCatalogDisplayPackSpec(product: Product, selected?: ProductVariant): string {
+  if (selected) return selected.packSpec ?? product.packSpec;
+  return product.variants?.length ? '可选规格' : product.packSpec;
 }
 
 function priceFits(price: number, band: typeof PRICE_BANDS[number]) {

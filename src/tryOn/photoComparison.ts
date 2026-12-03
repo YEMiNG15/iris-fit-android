@@ -1,4 +1,5 @@
 import { getLensById, getProductById } from '../data/catalog';
+import type { LensTextureState } from '../catalog/lensTextureState';
 import type { LensTexture, Product } from '../types/catalog';
 import type { PhotoLens } from './photoSession';
 
@@ -24,6 +25,21 @@ export function toggleComparisonProduct(
   if (productId === ids[0]) return ids;
   if (ids.includes(productId)) return ids.filter(id => id !== productId);
   return ids.length < MAX_COMPARISON_PRODUCTS ? [...ids, productId] : ids;
+}
+
+export function getWipeSecondaryId(
+  ids: readonly string[],
+  primaryId: string,
+  selectedId: string | null,
+): string | undefined {
+  if (selectedId && selectedId !== primaryId && ids.includes(selectedId)) return selectedId;
+  return ids.find((id) => id !== primaryId);
+}
+
+export function getComparisonTextureError(status: LensTextureState['status'] | undefined): string | undefined {
+  if (status === 'error') return '镜片纹理加载失败';
+  if (status === 'idle' || status === undefined) return '镜片纹理尚未就绪';
+  return undefined;
 }
 
 export function getRenderedComparisonProduct(

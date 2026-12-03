@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '../catalog/CatalogContext';
-import { formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
+import { formatCatalogDisplayPackSpec, formatCatalogDisplayPrice } from '../catalog/catalogDiscovery';
 import type { CartAddResult } from '../cart/CartContext';
 import AddToCartButton from '../components/AddToCartButton';
 import LensPreview from '../components/LensPreview';
@@ -43,9 +43,7 @@ export default function ProductDetailScreen({
   const [selectedId, setSelectedId] = useState<string>();
   const variants = product.variants ?? [];
   const selectedVariant = variants.find((variant) => variant.id === selectedId && variant.available !== false);
-  const packSpec = selectedVariant
-    ? selectedVariant.packSpec ?? product.packSpec
-    : variants.length ? '可选规格' : product.packSpec;
+  const packSpec = formatCatalogDisplayPackSpec(product, selectedVariant);
   const unitPrice = selectedVariant?.priceCents ?? (variants.length ? undefined : product.priceCents);
   const lens = getLensById(lensesById, product.lensId);
   const lensState = lensStates[product.lensId];

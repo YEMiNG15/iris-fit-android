@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
-  getComparisonProductIds, getRenderedComparisonProduct, toggleComparisonProduct,
+  getComparisonProductIds, getComparisonTextureError, getRenderedComparisonProduct, getWipeSecondaryId,
+  toggleComparisonProduct,
 } = require('../src/tryOn/photoComparison.ts');
 
 test('the comparison includes its original product and at most two distinct current choices', () => {
@@ -13,6 +14,22 @@ test('the comparison includes its original product and at most two distinct curr
   assert.deepEqual(toggleComparisonProduct(toggleComparisonProduct(ids, 'b'), 'd'), ['a', 'c', 'd']);
   available.delete('b');
   assert.deepEqual(getComparisonProductIds('a', ids, id => available.has(id)), ['a', 'c']);
+});
+
+test('wipe always resolves a distinct current B after a layout or primary change', () => {
+  assert.equal(getWipeSecondaryId(['a', 'b', 'c'], 'a', 'a'), 'b');
+  assert.equal(getWipeSecondaryId(['a', 'b', 'c'], 'b', 'b'), 'a');
+  assert.equal(getWipeSecondaryId(['a', 'b', 'c'], 'a', 'c'), 'c');
+  assert.equal(getWipeSecondaryId(['a', 'b'], 'a', 'removed'), 'b');
+  assert.equal(getWipeSecondaryId(['a'], 'a', null), undefined);
+});
+
+test('tile texture failures and idle textures can be retried instead of remaining pending', () => {
+  assert.ok(getComparisonTextureError('error'));
+  assert.ok(getComparisonTextureError('idle'));
+  assert.ok(getComparisonTextureError(undefined));
+  assert.equal(getComparisonTextureError('downloading'), undefined);
+  assert.equal(getComparisonTextureError('ready'), undefined);
 });
 
 test('only a current product with the rendered texture can identify a comparison preview', () => {
