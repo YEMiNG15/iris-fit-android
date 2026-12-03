@@ -1,20 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { BlurView } from 'expo-blur';
 import { ImpactFeedbackStyle, impactAsync } from 'expo-haptics';
-import { Pressable as RNPressable, StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppReducedMotion } from '../theme/motion';
-import { COLORS, LAYOUT, SPRINGS } from '../theme/tokens';
-
 import type { AppTab } from '../navigation';
+import { ACCOUNT_COLORS, LAYOUT } from '../theme/tokens';
+import AppLineIcon from './AppLineIcon';
 
 type BottomTabBarProps = {
   activeTab: AppTab;
@@ -23,55 +13,18 @@ type BottomTabBarProps = {
   onSelectTab: (tab: AppTab) => void;
 };
 
-const TABS: readonly { id: AppTab; label: string }[] = [
-  { id: 'shop', label: '商城' },
-  { id: 'cart', label: '购物车' },
-  { id: 'account', label: '我的' },
-];
+const TABS = [
+  { id: 'shop', label: '商城', icon: 'shop' },
+  { id: 'cart', label: '购物车', icon: 'cart' },
+  { id: 'account', label: '我的', icon: 'user' },
+] as const;
 
 export default function BottomTabBar({ activeTab, cartCount, disabled, onSelectTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const reducedMotion = useAppReducedMotion();
-  const [innerWidth, setInnerWidth] = useState(0);
-
-  const activeIndex = Math.max(0, TABS.findIndex((tab) => tab.id === activeTab));
-  const pillWidth = innerWidth > 0 ? innerWidth / TABS.length : 0;
-
-  const pillX = useSharedValue(0);
-  const badgeScale = useSharedValue(1);
-  const prevCartCountRef = useRef(cartCount);
-  const hasMeasuredPillRef = useRef(false);
-
-  useEffect(() => {
-    if (pillWidth <= 0) return;
-    const targetX = activeIndex * pillWidth;
-    if (!hasMeasuredPillRef.current || reducedMotion) {
-      hasMeasuredPillRef.current = true;
-      pillX.value = targetX;
-    } else {
-      pillX.value = withSpring(targetX, SPRINGS.snappy);
-    }
-  }, [activeIndex, pillWidth, reducedMotion, pillX]);
-
-  useEffect(() => {
-    if (cartCount !== prevCartCountRef.current) {
-      prevCartCountRef.current = cartCount;
-      if (!reducedMotion && cartCount > 0) {
-        badgeScale.value = withSequence(
-          withTiming(1.24, { duration: 110 }),
-          withSpring(1, SPRINGS.bouncy),
-        );
-      }
-    }
-  }, [cartCount, reducedMotion, badgeScale]);
-
-  const pillAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pillX.value }],
-  }));
-
-  const badgeAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: badgeScale.value }],
-  }));
+  const startInset = I18nManager.isRTL ? insets.right : insets.left;
+  const endInset = I18nManager.isRTL ? insets.left : insets.right;
+  const badgeText = cartCount > 99 ? '99+' : String(cartCount);
+  const badgeWidth = cartCount > 99 ? 32 : cartCount >= 10 ? 24 : 16;
 
   function handlePress(tab: AppTab) {
     if (tab !== activeTab) {
@@ -80,75 +33,47 @@ export default function BottomTabBar({ activeTab, cartCount, disabled, onSelectT
     onSelectTab(tab);
   }
 
-  const badgeText = cartCount > 99 ? '99+' : String(cartCount);
-
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.dockAnchor, { paddingBottom: Math.max(12, insets.bottom + 4) }]}
+      style={[styles.dockAnchor, {
+        paddingStart: 16 + startInset,
+        paddingEnd: 16 + endInset,
+        paddingBottom: Math.max(12, insets.bottom + 4),
+      }]}
     >
       <View accessibilityRole="tablist" style={styles.dockShell}>
-        <BlurView intensity={45} tint="light" style={StyleSheet.absoluteFill} />
-        <View style={styles.glassBacking} pointerEvents="none" />
+        {TABS.map((tab) => {
+          const selected = activeTab === tab.id;
+          const hasBadge = tab.id === 'cart' && cartCount > 0;
 
-        <View
-          style={styles.track}
-          onLayout={({ nativeEvent }) => {
-            const nextWidth = Math.floor(nativeEvent.layout.width);
-            if (nextWidth > 0 && nextWidth !== innerWidth) {
-              setInnerWidth(nextWidth);
-            }
-          }}
-        >
-          {pillWidth > 0 && (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.activePill,
-                { width: pillWidth },
-                pillAnimatedStyle,
+          return (
+            <Pressable
+              key={tab.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected, disabled }}
+              accessibilityLabel={hasBadge ? `${tab.label}，当前 ${cartCount} 件商品` : tab.label}
+              disabled={disabled}
+              onPress={() => handlePress(tab.id)}
+              style={({ pressed }) => [
+                styles.tab,
+                selected && styles.tabSelected,
+                pressed && (selected ? styles.selectedPressed : styles.tabPressed),
+                disabled && styles.tabDisabled,
               ]}
-            />
-          )}
-
-          {TABS.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <RNPressable
-                key={tab.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected, disabled }}
-                disabled={disabled}
-                accessibilityLabel={
-                  tab.id === 'cart' && cartCount > 0
-                    ? `${tab.label}，当前 ${cartCount} 件商品`
-                    : tab.label
-                }
-                onPress={() => handlePress(tab.id)}
-                style={({ pressed }) => [styles.tab, (pressed || disabled) && styles.tabPressed]}
-              >
-                <View style={styles.tabInner}>
-                  <Text style={[styles.label, selected && styles.labelSelected]}>
-                    {tab.label}
-                  </Text>
-                  {tab.id === 'cart' && cartCount > 0 && (
-                    <Animated.View
-                      style={[
-                        styles.badge,
-                        selected && styles.badgeSelected,
-                        badgeAnimatedStyle,
-                      ]}
-                    >
-                      <Text style={[styles.badgeText, selected && styles.badgeTextSelected]}>
-                        {badgeText}
-                      </Text>
-                    </Animated.View>
-                  )}
-                </View>
-              </RNPressable>
-            );
-          })}
-        </View>
+            >
+              <View style={styles.iconSlot} pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                <AppLineIcon name={tab.icon} color={selected ? ACCOUNT_COLORS.gold : ACCOUNT_COLORS.mutedText} size={22} />
+                {hasBadge && (
+                  <View style={[styles.badge, { width: badgeWidth }, selected && styles.badgeSelected]}>
+                    <Text style={styles.badgeText} maxFontSizeMultiplier={1.4} numberOfLines={1}>{badgeText}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.label, selected && styles.labelSelected]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -157,8 +82,8 @@ export default function BottomTabBar({ activeTab, cartCount, disabled, onSelectT
 const styles = StyleSheet.create({
   dockAnchor: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 0,
+    right: 0,
     bottom: 0,
     alignItems: 'center',
     zIndex: 30,
@@ -167,77 +92,72 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     minHeight: LAYOUT.floatingDockHeight,
-    borderRadius: 32,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.lightCardBorder,
-    padding: 5,
-    elevation: 10,
-  },
-  glassBacking: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: COLORS.dockGlassBg,
-  },
-  track: {
     flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  activePill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 26,
-    backgroundColor: COLORS.dockPillBg,
+    gap: 4,
+    backgroundColor: ACCOUNT_COLORS.surface,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: ACCOUNT_COLORS.outline,
+    padding: 6,
+    elevation: 2,
   },
   tab: {
     flex: 1,
-    minHeight: 50,
-    borderRadius: 26,
+    minHeight: LAYOUT.minTouchTarget,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 7,
+  },
+  tabSelected: {
+    backgroundColor: ACCOUNT_COLORS.ink,
   },
   tabPressed: {
-    opacity: 0.82,
+    backgroundColor: ACCOUNT_COLORS.soft,
   },
-  tabInner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
+  selectedPressed: {
+    backgroundColor: ACCOUNT_COLORS.darkOutline,
+  },
+  tabDisabled: {
+    opacity: 0.6,
+  },
+  iconSlot: {
+    position: 'relative',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
   },
   label: {
-    flexShrink: 1,
-    textAlign: 'center',
-    fontSize: 14,
+    color: ACCOUNT_COLORS.mutedText,
+    fontSize: 12,
     fontWeight: '600',
-    color: COLORS.lightTextSecondary,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
   labelSelected: {
-    color: COLORS.dockPillText,
+    color: ACCOUNT_COLORS.gold,
     fontWeight: '700',
   },
   badge: {
-    minWidth: 20,
-    minHeight: 20,
-    borderRadius: 10,
-    paddingHorizontal: 6,
+    position: 'absolute',
+    top: -4,
+    start: 16,
+    minHeight: 16,
+    paddingHorizontal: 2,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.lightAccent,
+    backgroundColor: ACCOUNT_COLORS.soft,
   },
   badgeSelected: {
-    backgroundColor: COLORS.darkAccent,
+    backgroundColor: ACCOUNT_COLORS.gold,
   },
   badgeText: {
-    color: '#FFFFFF',
-    fontSize: 11,
+    color: ACCOUNT_COLORS.ink,
+    fontSize: 10,
     fontWeight: '700',
-  },
-  badgeTextSelected: {
-    color: COLORS.darkStageBg,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
 });
