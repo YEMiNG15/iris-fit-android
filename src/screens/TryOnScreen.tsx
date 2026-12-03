@@ -26,6 +26,7 @@ import PhotoLensComparison, { type PhotoComparisonLayout } from '../components/P
 import PhotoSideBySide, { type SideBySideLens } from '../components/PhotoSideBySide';
 import PhotoWipe from '../components/PhotoWipe';
 import { Pressable } from '../components/pressable';
+import { ScreenHeader } from '../components/ui';
 import { getProductById } from '../data/catalog';
 import { useAppReducedMotion } from '../theme/motion';
 import { COLORS, FONTS, SPRINGS } from '../theme/tokens';
@@ -483,31 +484,28 @@ export default function TryOnScreen({
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={source === 'cart' ? '返回购物车'
-            : source === 'favorites' ? '返回我的收藏'
-            : source === 'history' ? '返回记录' : '返回商品详情'}
-          onPress={onBack}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹ 返回</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>试戴预览</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={favorite ? `取消收藏 ${displayedProduct.name}` : `收藏 ${displayedProduct.name}`}
-          accessibilityState={{ selected: favorite, busy: favoriteSaving, disabled: favoriteSaving || !productAvailable }}
-          disabled={favoriteSaving || !productAvailable}
-          feedback={{ haptic: true, hapticType: 'selection' }}
-          pressAnimation={STAGE_PRESS}
-          onPress={() => onToggleFavorite(displayedProduct)}
-          style={[styles.favoriteButton, !productAvailable && styles.buttonDisabled]}
-        >
-          <Text style={[styles.favoriteText, favorite && styles.favoriteSelected]}>{favorite ? '♥' : '♡'}</Text>
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="试戴预览"
+        onBack={onBack}
+        backLabel={source === 'cart' ? '返回购物车'
+          : source === 'favorites' ? '返回我的收藏'
+          : source === 'history' ? '返回记录' : '返回商品详情'}
+        style={styles.headerRow}
+        right={(
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={favorite ? `取消收藏 ${displayedProduct.name}` : `收藏 ${displayedProduct.name}`}
+            accessibilityState={{ selected: favorite, busy: favoriteSaving, disabled: favoriteSaving || !productAvailable }}
+            disabled={favoriteSaving || !productAvailable}
+            feedback={{ haptic: true, hapticType: 'selection' }}
+            pressAnimation={STAGE_PRESS}
+            onPress={() => onToggleFavorite(displayedProduct)}
+            style={[styles.favoriteButton, !productAvailable && styles.buttonDisabled]}
+          >
+            <Text style={[styles.favoriteText, favorite && styles.favoriteSelected]}>{favorite ? '♥' : '♡'}</Text>
+          </Pressable>
+        )}
+      />
 
       <View style={styles.modeBar} accessibilityRole="tablist">
         <Pressable
@@ -816,25 +814,36 @@ export default function TryOnScreen({
         )}
         {mode === 'photo' && preview && !generating && (
           <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showPhotoSources }}
-              onPress={() => setShowPhotoSources((open) => !open)}
-              pressAnimation={STAGE_PRESS}
-              style={[styles.changeButton, showPhotoSources && styles.changeButtonOpen]}
-            >
-              <Text style={styles.changeButtonText}>
-                {showPhotoSources ? '收起换图选项' : problem && !comparing ? '重新选图' : '换照片'}
-              </Text>
-              <View style={[styles.changeChevron, showPhotoSources && styles.changeChevronOpen]} />
-            </Pressable>
+            <View style={styles.actionRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showPhotoSources }}
+                onPress={() => setShowPhotoSources((open) => !open)}
+                pressAnimation={STAGE_PRESS}
+                style={[styles.changeButton, styles.changeButtonFlex, showPhotoSources && styles.changeButtonOpen]}
+              >
+                <Text style={styles.changeButtonText}>
+                  {showPhotoSources ? '收起换图选项' : problem && !comparing ? '重新选图' : '换照片'}
+                </Text>
+                <View style={[styles.changeChevron, showPhotoSources && styles.changeChevronOpen]} />
+              </Pressable>
+              {(generating || preview || problem) && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={endTryOn}
+                  style={styles.endButton}
+                >
+                  <Text style={styles.endButtonText}>结束试戴</Text>
+                </Pressable>
+              )}
+            </View>
             {showPhotoSources && <View style={styles.changeSources}>{photoSources}</View>}
           </>
         )}
 
-        {mode === 'photo' && (__DEV__ || generating || preview || problem) && (
+        {mode === 'photo' && __DEV__ && (
           <View style={styles.utilityRow}>
-            {__DEV__ && FIXTURES.map(({ label, uri }) => (
+            {FIXTURES.map(({ label, uri }) => (
               <Pressable
                 key={uri}
                 accessibilityRole="button"
@@ -845,11 +854,6 @@ export default function TryOnScreen({
                 <Text style={styles.fixtureText}>{label}</Text>
               </Pressable>
             ))}
-            {(generating || preview || problem) && (
-              <Pressable accessibilityRole="button" onPress={endTryOn} style={styles.utilityButton}>
-                <Text style={styles.endButtonText}>结束试戴</Text>
-              </Pressable>
-            )}
           </View>
         )}
       </ScrollView>
@@ -928,9 +932,8 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     minHeight: 58,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    paddingHorizontal: 0,
+    borderBottomWidth: 0,
   },
   backButton: {
     minWidth: 64,
@@ -1089,6 +1092,18 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     borderRadius: 10, borderWidth: 1, borderColor: COLORS.line,
   },
+  changeButtonFlex: { flex: 1 },
+  actionRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  endButton: {
+    minHeight: TOUCH_TARGET,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surface,
+  },
   changeButtonOpen: { backgroundColor: COLORS.surfaceWarm },
   changeButtonText: { color: COLORS.ink, fontSize: 14, fontWeight: '700' },
   changeChevron: {
@@ -1100,7 +1115,7 @@ const styles = StyleSheet.create({
   utilityRow: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8 },
   utilityButton: { minHeight: TOUCH_TARGET, paddingHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
   fixtureText: { color: COLORS.inkMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
-  endButtonText: { color: COLORS.danger, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  endButtonText: { color: COLORS.danger, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   productBar: {
     flexDirection: 'row',
     alignItems: 'center',

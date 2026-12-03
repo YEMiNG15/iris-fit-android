@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
-import { OrderButton, OrderScreenHeader, formatOrderDate, orderStyles } from '../components/OrderScreenParts';
+import {
+  OrderButton, OrderScreenHeader, ReceiptCard, ReceiptDivider, formatOrderDate, orderStyles,
+} from '../components/OrderScreenParts';
 import { Pressable } from '../components/pressable';
 import { SegmentedControl, StateView } from '../components/ui';
 import { formatPriceCents } from '../data/catalog';
@@ -86,11 +88,10 @@ export default function OrderHistoryScreen({
           const cancelled = order.cancelledAt !== undefined;
           const status = cancelled ? '已取消' : '已提交';
           return (
-            <Pressable
-              accessibilityRole="button"
+            <ReceiptCard
               accessibilityLabel={`模拟订单 ${order.id}，${status}，${date}，${productSummary}，${summary}，商品合计 ${amount}`}
               onPress={() => onOpenOrder(order.id)}
-              style={[orderStyles.panel, styles.orderCard]}
+              style={styles.orderCard}
             >
               <View style={styles.cardHeading}>
                 <Text style={orderStyles.supporting}>{date}</Text>
@@ -98,11 +99,12 @@ export default function OrderHistoryScreen({
               </View>
               <Text style={styles.productName} numberOfLines={2}>{productSummary}</Text>
               <Text style={orderStyles.supporting}>订单号 {order.id}</Text>
+              <ReceiptDivider />
               <View style={styles.cardTotal}>
                 <Text style={orderStyles.supporting}>{summary}</Text>
                 <Text style={orderStyles.lineSubtotal}>{amount}</Text>
               </View>
-            </Pressable>
+            </ReceiptCard>
           );
         }}
         ListEmptyComponent={
@@ -122,9 +124,6 @@ export default function OrderHistoryScreen({
 
 const styles = StyleSheet.create({
   filters: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
     paddingHorizontal: 16,
     paddingTop: 10,
   },

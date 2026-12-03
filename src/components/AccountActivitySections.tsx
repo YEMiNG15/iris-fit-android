@@ -6,6 +6,7 @@ import { COLORS, LAYOUT } from '../theme/tokens';
 import AppLineIcon, { type AppLineIconName } from './AppLineIcon';
 import { formatOrderDate } from './OrderScreenParts';
 import { Pressable } from './pressable';
+import { ListRow, SectionHeader } from './ui';
 
 export type AccountActivitySectionsProps = {
   favoriteCount: number;
@@ -52,20 +53,12 @@ export default function AccountActivitySections({
 
       {commerceReady && (
         <View>
-          <View style={styles.headingRow}>
-            <Text accessibilityRole="header" style={styles.heading}>我的订单</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={orderCount > 0 ? `全部订单，共 ${orderCount} 笔模拟订单` : '全部订单'}
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              onPress={onOpenOrders}
-              style={[styles.headingAction, disabled && styles.disabled]}
-            >
-              <Text style={styles.headingLink}>全部订单</Text>
-              <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={14} />
-            </Pressable>
-          </View>
+          <SectionHeader
+            title="我的订单"
+            actionLabel="全部订单"
+            onAction={onOpenOrders}
+            disabled={disabled}
+          />
           {latestOrder ? (
             <LatestOrderCard order={latestOrder} disabled={disabled} onPress={onOpenLatestOrder} />
           ) : (
@@ -87,17 +80,32 @@ export default function AccountActivitySections({
       )}
 
       <View style={styles.services}>
-        <Text accessibilityRole="header" style={styles.heading}>更多服务</Text>
+        <SectionHeader title="更多服务" />
         <View style={styles.card}>
-          <ServiceRow
-            icon="pin"
+          <ListRow
+            leading={<AppLineIcon name="pin" color={COLORS.goldInk} size={22} />}
             title="收货地址"
-            detail={commerceReady && addressCount > 0 ? `${addressCount} 条常用地址` : undefined}
+            subtitle={commerceReady && addressCount > 0 ? `${addressCount} 条常用地址` : undefined}
+            chevron
             disabled={disabled || !commerceReady}
             onPress={onOpenAddresses}
           />
-          <ServiceRow icon="shield" title="隐私与数据" divided disabled={disabled} onPress={onOpenPrivacy} />
-          <ServiceRow icon="info" title="关于应用" divided disabled={disabled} onPress={onOpenAbout} />
+          <ListRow
+            leading={<AppLineIcon name="shield" color={COLORS.goldInk} size={22} />}
+            title="隐私与数据"
+            chevron
+            divider
+            disabled={disabled}
+            onPress={onOpenPrivacy}
+          />
+          <ListRow
+            leading={<AppLineIcon name="info" color={COLORS.goldInk} size={22} />}
+            title="关于应用"
+            chevron
+            divider
+            disabled={disabled}
+            onPress={onOpenAbout}
+          />
         </View>
         <View style={styles.privacyLine}>
           <AppLineIcon name="shield" color={COLORS.inkMuted} size={15} />

@@ -9,11 +9,12 @@ type SectionHeaderProps = {
   count?: string;
   actionLabel?: string;
   onAction?: () => void;
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
 export default function SectionHeader({
-  title, count, actionLabel, onAction, style,
+  title, count, actionLabel, onAction, disabled, style,
 }: SectionHeaderProps) {
   return (
     <View style={[styles.row, style]}>
@@ -25,8 +26,10 @@ export default function SectionHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
+          accessibilityState={{ disabled }}
+          disabled={disabled}
           onPress={onAction}
-          style={styles.action}
+          style={[styles.action, disabled && styles.disabled]}
         >
           <Text style={styles.actionText}>{actionLabel}</Text>
           <AppLineIcon name="chevron-right" color={COLORS.inkMuted} size={14} />
@@ -55,4 +58,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.xs,
   },
   actionText: { ...TYPE.caption, color: COLORS.inkMuted },
+  disabled: { opacity: 0.55 },
 });

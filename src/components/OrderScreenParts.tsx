@@ -12,6 +12,7 @@ import {
 import { formatPriceCents } from '../data/catalog';
 import type { DeliveryAddress, OrderLine } from '../orders/orderLogic';
 import { COLORS, CONTROL, RADIUS, SPACE, TYPE } from '../theme/tokens';
+import { Pressable } from './pressable';
 import AppButton from './ui/AppButton';
 import AppField from './ui/AppField';
 import ScreenHeader from './ui/ScreenHeader';
@@ -43,11 +44,24 @@ export function OrderButton({ label, onPress, secondary, disabled, busy }: {
   );
 }
 
-export function ReceiptCard({ children, style }: {
+export function ReceiptCard({ children, style, onPress, accessibilityLabel }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  accessibilityLabel?: string;
 }) {
-  return <View style={[orderStyles.receipt, style]}>{children}</View>;
+  if (!onPress) return <View style={[orderStyles.receipt, style]}>{children}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      pressAnimation={{ scale: 0.985, useSpring: true }}
+      onPress={onPress}
+      style={[orderStyles.receipt, style]}
+    >
+      {children}
+    </Pressable>
+  );
 }
 
 export function ReceiptDivider() {

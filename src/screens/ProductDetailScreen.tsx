@@ -9,6 +9,7 @@ import LensPreview from '../components/LensPreview';
 import ProductVariantOptions from '../components/ProductVariantOptions';
 import { NumberFlow } from '../components/number-flow';
 import { Pressable } from '../components/pressable';
+import { ScreenHeader } from '../components/ui';
 import { getLensById } from '../data/catalog';
 import { COLORS, FONTS, LAYOUT } from '../theme/tokens';
 import type { Product } from '../types/catalog';
@@ -63,38 +64,30 @@ export default function ProductDetailScreen({
 
   return (
     <View style={styles.root}>
-      <View style={styles.topBar}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={backLabel}
-          pressAnimation={{ scale: 0.94, useSpring: true }}
-          onPress={onBack}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹ 返回</Text>
-        </Pressable>
-
-        <Text style={styles.topTitle} numberOfLines={1}>
-          商品详情
-        </Text>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            cartCount > 0 ? `查看购物车，当前 ${cartCount} 件商品` : '查看购物车'
-          }
-          pressAnimation={{ scale: 0.94, useSpring: true }}
-          onPress={onOpenCart}
-          style={styles.topCartButton}
-        >
-          <Text style={styles.topCartText}>购物车</Text>
-          {cartCount > 0 && (
-            <View style={styles.topCartBadge}>
-              <Text style={styles.topCartBadgeText}>{badgeText}</Text>
-            </View>
-          )}
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="商品详情"
+        onBack={onBack}
+        backLabel={backLabel}
+        style={styles.topBar}
+        right={(
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              cartCount > 0 ? `查看购物车，当前 ${cartCount} 件商品` : '查看购物车'
+            }
+            pressAnimation={{ scale: 0.94, useSpring: true }}
+            onPress={onOpenCart}
+            style={styles.topCartButton}
+          >
+            <Text style={styles.topCartText}>购物车</Text>
+            {cartCount > 0 && (
+              <View style={styles.topCartBadge}>
+                <Text style={styles.topCartBadgeText}>{badgeText}</Text>
+              </View>
+            )}
+          </Pressable>
+        )}
+      />
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.heroStage}>

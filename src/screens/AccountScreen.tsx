@@ -191,8 +191,11 @@ export default function AccountScreen({
           ) : (
             <>
               <View style={styles.profileRow}>
-                <View style={styles.profileIcon}>
-                  <AppLineIcon name="user" color={COLORS.gold} size={21} />
+                <View style={styles.profileAvatar}>
+                  <View style={styles.profileRing} pointerEvents="none" />
+                  <View style={styles.profileIcon}>
+                    <AppLineIcon name="user" color={COLORS.gold} size={21} />
+                  </View>
                 </View>
                 <View style={styles.profileCopy}>
                   <Text accessibilityRole="header" style={styles.profileName}>{name}</Text>
@@ -359,6 +362,23 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  profileAvatar: {
+    width: 53,
+    height: 53,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileRing: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 27,
+    borderWidth: 1,
+    borderColor: COLORS.gold,
+    opacity: 0.35,
+  },
   profileIcon: {
     width: 43,
     height: 43,

@@ -52,7 +52,7 @@ export default function PhotoSideBySide({
     : baseTileWidth;
 
   return (
-    <View>
+    <View style={styles.root}>
       <View style={styles.toolbar}>
         <Text style={styles.viewLabel}>{crop ? '双眼细节' : '全图'}</Text>
         {eyeCrop && (
@@ -142,6 +142,7 @@ export default function PhotoSideBySide({
 }
 
 const styles = StyleSheet.create({
+  root: { alignSelf: 'stretch', width: '100%' },
   toolbar: {
     minHeight: LAYOUT.minTouchTarget,
     flexDirection: 'row',
@@ -153,7 +154,7 @@ const styles = StyleSheet.create({
   viewLabel: { color: COLORS.onStageMuted, fontSize: 13, fontWeight: '600' },
   cropButton: { minHeight: LAYOUT.minTouchTarget, justifyContent: 'center', paddingHorizontal: 6 },
   action: { color: COLORS.gold, fontWeight: '700', fontSize: 13 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: TILE_GAP },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: TILE_GAP, alignSelf: 'stretch', width: '100%' },
   tile: {
     borderWidth: 1,
     borderColor: COLORS.lineOnStage,
