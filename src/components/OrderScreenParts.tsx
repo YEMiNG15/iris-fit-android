@@ -2,7 +2,7 @@ import type { ComponentRef, Ref } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { formatPriceCents } from '../data/catalog';
-import type { CheckoutQuote, DeliveryAddress } from '../orders/orderLogic';
+import type { DeliveryAddress, OrderLine } from '../orders/orderLogic';
 import { COLORS, LAYOUT } from '../theme/tokens';
 import { Pressable } from './pressable';
 
@@ -56,21 +56,26 @@ export function OrderButton({ label, onPress, secondary, disabled, busy }: {
   );
 }
 
-export function OrderLines({ lines }: { lines: CheckoutQuote['lines'] }) {
+export function OrderLines({ lines }: { lines: readonly OrderLine[] }) {
   return (
     <View style={orderStyles.panel}>
-      {lines.map((line, index) => (
-        <View key={JSON.stringify([line.productId, line.variantId])} style={[orderStyles.line, index > 0 && orderStyles.divider]}>
-          <View style={orderStyles.lineInfo}>
-            <Text style={orderStyles.lineName}>{line.productName}</Text>
-            {line.variantLabel && <Text style={orderStyles.supporting}>{line.variantLabel}</Text>}
-            <Text style={orderStyles.supporting}>
-              {formatPriceCents(line.unitPriceCents)} × {line.quantity}
-            </Text>
+      {lines.map((line, index) => {
+        const details = line.variantLabel && line.packSpec && line.variantLabel !== line.packSpec
+          ? `${line.variantLabel} · ${line.packSpec}`
+          : line.variantLabel ?? line.packSpec;
+        return (
+          <View key={JSON.stringify([line.productId, line.variantId])} style={[orderStyles.line, index > 0 && orderStyles.divider]}>
+            <View style={orderStyles.lineInfo}>
+              <Text style={orderStyles.lineName}>{line.productName}</Text>
+              {details && <Text style={orderStyles.supporting}>{details}</Text>}
+              <Text style={orderStyles.supporting}>
+                {formatPriceCents(line.unitPriceCents)} × {line.quantity}
+              </Text>
+            </View>
+            <Text style={orderStyles.lineSubtotal}>{formatPriceCents(line.subtotalCents)}</Text>
           </View>
-          <Text style={orderStyles.lineSubtotal}>{formatPriceCents(line.subtotalCents)}</Text>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }

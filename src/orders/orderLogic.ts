@@ -1,6 +1,5 @@
 import { cartItemKey, isCartVariantId, type CartSummary } from '../cart/cartLogic';
 import { MAX_CART_TOTAL_CENTS, MAX_ITEM_QUANTITY } from '../commerceRules';
-import type { ProductVariant } from '../types/catalog';
 
 export const MAX_PROFILE_NAME_LENGTH = 24;
 export const MAX_DELIVERY_RECIPIENT_LENGTH = 30;
@@ -20,18 +19,20 @@ export type OrderLine = {
   readonly productName: string;
   readonly variantId?: string;
   readonly variantLabel?: string;
+  readonly packSpec?: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
   readonly subtotalCents: number;
 };
 
 export type CheckoutQuote = {
-  readonly lines: readonly OrderLine[];
+  readonly lines: readonly (OrderLine & { readonly packSpec: string })[];
   readonly totalQuantity: number;
   readonly totalCents: number;
 };
 
-export type SimulatedOrder = CheckoutQuote & {
+export type SimulatedOrder = Omit<CheckoutQuote, 'lines'> & {
+  readonly lines: readonly OrderLine[];
   readonly id: string;
   readonly createdAt: number;
   readonly profileName: string;
@@ -39,21 +40,16 @@ export type SimulatedOrder = CheckoutQuote & {
   readonly cancelledAt?: number;
 };
 
-function describeVariant(variant: ProductVariant, productPackSpec: string): string {
-  const { label } = variant;
-  const packSpec = variant.packSpec ?? productPackSpec;
-  return packSpec && label !== packSpec ? `${label} · ${packSpec}` : label;
-}
-
 export function createCheckoutQuote(summary: CartSummary): CheckoutQuote {
   return {
     lines: summary.lines.map(({ product, variant, quantity, unitPriceCents, subtotalCents }) => ({
       productId: product.id,
       productName: product.name,
+      packSpec: variant?.packSpec ?? product.packSpec,
       quantity,
       unitPriceCents,
       subtotalCents,
-      ...(variant ? { variantId: variant.id, variantLabel: describeVariant(variant, product.packSpec) } : {}),
+      ...(variant ? { variantId: variant.id, variantLabel: variant.label } : {}),
     })),
     totalQuantity: summary.totalQuantity,
     totalCents: summary.totalCents,
@@ -70,6 +66,7 @@ export function equalCheckoutQuotes(left: CheckoutQuote, right: CheckoutQuote): 
         && line.productName === other.productName
         && line.variantId === other.variantId
         && line.variantLabel === other.variantLabel
+        && line.packSpec === other.packSpec
         && line.quantity === other.quantity
         && line.unitPriceCents === other.unitPriceCents
         && line.subtotalCents === other.subtotalCents;
@@ -150,6 +147,7 @@ function isOrderLine(value: unknown): value is OrderLine {
     && (value.variantId === undefined
       ? value.variantLabel === undefined
       : isCartVariantId(value.variantId) && typeof value.variantLabel === 'string' && value.variantLabel.trim().length > 0)
+    && (value.packSpec === undefined || (typeof value.packSpec === 'string' && value.packSpec.trim().length > 0))
     && typeof value.quantity === 'number' && Number.isInteger(value.quantity)
     && value.quantity >= 1 && value.quantity <= MAX_ITEM_QUANTITY
     && typeof value.unitPriceCents === 'number' && Number.isSafeInteger(value.unitPriceCents)

@@ -59,6 +59,7 @@ test('checkout snapshots the reviewed product and price and leaves retired produ
   assert.deepEqual(result.order.lines, [{
     productId: 'gray',
     productName: '雾感灰',
+    packSpec: '1 盒',
     quantity: 2,
     unitPriceCents: 9900,
     subtotalCents: 19800,
@@ -83,6 +84,18 @@ test('checkout requires a new review after a price change and refuses an all-ret
   });
 });
 
+test('changing only the packaging of an ordinary product requires checkout review again', () => {
+  const changedSummary = summarizeCart(cart.items, { gray: { ...products.gray, packSpec: '2 盒' } });
+  const result = prepareSimulatedCheckout(cart, changedSummary, reviewedQuote, createdAt, address.id);
+  assert.equal(result.status, 'changed');
+  assert.equal(result.quote.totalCents, reviewedQuote.totalCents);
+  assert.equal(result.quote.lines[0].packSpec, '2 盒');
+  assert.equal(cart.orders.length, 0);
+  const placed = prepareSimulatedCheckout(cart, changedSummary, result.quote, createdAt, address.id);
+  assert.equal(placed.status, 'prepared');
+  assert.equal(placed.order.lines[0].packSpec, '2 盒');
+});
+
 test('legacy v1 cart opens without losing items and survives a completed checkout and restart', async () => {
   const slots = [null, null];
   const storage = {
@@ -102,6 +115,7 @@ test('legacy v1 cart opens without losing items and survives a completed checkou
   const loaded = await createCommercePersistence(storage).load();
   assert.deepEqual(loaded, prepared.snapshot);
   assert.equal(loaded.orders[0].profileName, '');
+  assert.equal(loaded.orders[0].lines[0].packSpec, '1 盒');
 });
 
 test('an interrupted checkout write leaves the previous durable cart intact and can be retried', async () => {
@@ -196,10 +210,13 @@ test('persisted commerce rejects invalid order prices and timestamps instead of 
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, totalCents: 1 }])), null);
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, createdAt: 9e15 }])), null);
   assert.equal(parseCommerceSnapshot(serialize([{ ...order, cancelledAt: createdAt - 1 }])), null);
+  assert.equal(parseCommerceSnapshot(serialize([{ ...order, lines: [{ ...order.lines[0], packSpec: ' ' }] }])), null);
 });
 
 test('v1 commerce history loads without addresses and is preserved when the current address book is saved', async () => {
-  const { deliveryAddress, ...previousOrder } = prepareOrder().order;
+  const { deliveryAddress, lines, ...currentOrder } = prepareOrder().order;
+  const [{ packSpec, ...legacyLine }] = lines;
+  const previousOrder = { ...currentOrder, lines: [legacyLine] };
   const oldRecord = { version: 1, revision: 1, items: cart.items, profileName: '小雨', orders: [previousOrder] };
   const slots = [null, JSON.stringify(oldRecord)];
   const storage = {
@@ -209,7 +226,7 @@ test('v1 commerce history loads without addresses and is preserved when the curr
   };
   const persistence = createCommercePersistence(storage);
   const restored = await persistence.load();
-  assert.equal(restored.orders[0].deliveryAddress, undefined);
+  assert.deepEqual(restored.orders, [previousOrder]);
   assert.deepEqual(restored.addresses, []);
   const prepared = prepareAddressSave(restored, secondAddress, createdAt);
   await persistence.commit(prepared.snapshot);
@@ -352,9 +369,9 @@ test('checkout snapshots variants and removes only the purchased selections', ()
   assert.deepEqual(summary.unavailableItems, items.slice(2));
   assert.deepEqual(removeCartItem(items, 'gray', unavailable.id), [items[0], items[1], items[3]]);
   const quote = createCheckoutQuote(summary);
-  assert.deepEqual(quote.lines.map(line => [line.variantId, line.variantLabel, line.unitPriceCents]), [
-    [standard.id, '标准 · 2 片/盒', standard.priceCents],
-    [valuePack.id, '组合装 · 1 盒', valuePack.priceCents],
+  assert.deepEqual(quote.lines.map(line => [line.variantId, line.variantLabel, line.packSpec, line.unitPriceCents]), [
+    [standard.id, '标准', '2 片/盒', standard.priceCents],
+    [valuePack.id, '组合装', '1 盒', valuePack.priceCents],
   ]);
 
   const packChanged = summarizeCart(items, withVariants([{ ...standard, packSpec: '4 片/盒' }, valuePack]));
@@ -365,6 +382,10 @@ test('checkout snapshots variants and removes only the purchased selections', ()
   assert.deepEqual(placed.snapshot.items, items.slice(2));
   assert.deepEqual(placed.snapshot.favoriteProductIds, ['gray']);
   assert.deepEqual(parseCommerceSnapshot(JSON.stringify({ version: 3, revision: 1, ...placed.snapshot }))?.orders, [placed.order]);
+  const [{ packSpec, ...firstLine }, ...otherLines] = placed.order.lines;
+  const oldOrder = { ...placed.order, lines: [{ ...firstLine, variantLabel: `标准 · ${packSpec}` }, ...otherLines] };
+  const oldSnapshot = { ...placed.snapshot, orders: [oldOrder] };
+  assert.deepEqual(parseCommerceSnapshot(JSON.stringify({ version: 3, revision: 1, ...oldSnapshot }))?.orders, [oldOrder]);
   const cancelled = cancelOrder(placed.snapshot, placed.order.id, createdAt + 1);
   assert.deepEqual(cancelled.orders[0].lines, placed.order.lines);
 
